@@ -30,7 +30,7 @@ import { PersonalAccessTokens } from './PersonalAccessTokens.js';
 
 /** The page's title and subtitle, the words of its registry card. */
 const PAGE_TITLE = 'Access Tokens';
-const PAGE_DESCRIPTION = 'Create and revoke personal access tokens for API and CLI access.';
+const PAGE_DESCRIPTION = 'Create, revoke and delete personal access tokens for API and CLI access.';
 
 /**
  * The slots of {@link UserTokensPage}: the packaged-page slot contract. `Sections`

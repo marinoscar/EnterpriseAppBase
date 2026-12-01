@@ -409,4 +409,62 @@ describe('usePersonalAccessTokens', () => {
       expect(result.current.error).toBeNull();
     });
   });
+
+  // ============================================================================
+  // deleteToken (issue #1225)
+  // ============================================================================
+
+  describe('deleteToken', () => {
+    it('calls deletePersonalAccessToken and re-reads the list', async () => {
+      vi.mocked(api.getPersonalAccessTokens)
+        .mockResolvedValueOnce([mockToken1, mockToken2])
+        .mockResolvedValueOnce([mockToken2]);
+      vi.mocked(api.deletePersonalAccessToken).mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => usePersonalAccessTokens(api));
+      await waitFor(() => expect(result.current.tokens).toHaveLength(2));
+
+      await act(async () => {
+        await result.current.deleteToken('pat-id-1');
+      });
+
+      expect(api.deletePersonalAccessToken).toHaveBeenCalledWith('pat-id-1');
+      expect(api.getPersonalAccessTokens).toHaveBeenCalledTimes(2);
+      expect(result.current.tokens).toEqual([mockToken2]);
+    });
+
+    it('sets the error and rethrows when the delete fails', async () => {
+      vi.mocked(api.getPersonalAccessTokens).mockResolvedValue([mockToken1]);
+      vi.mocked(api.deletePersonalAccessToken).mockRejectedValue(new Error('Token is still active'));
+
+      const { result } = renderHook(() => usePersonalAccessTokens(api));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      let caught: Error | undefined;
+      await act(async () => {
+        try {
+          await result.current.deleteToken('pat-id-1');
+        } catch (err) {
+          caught = err as Error;
+        }
+      });
+
+      expect(caught?.message).toBe('Token is still active');
+      await waitFor(() => expect(result.current.error).toBe('Token is still active'));
+    });
+
+    it('uses a generic message for a non-Error failure', async () => {
+      vi.mocked(api.getPersonalAccessTokens).mockResolvedValue([mockToken1]);
+      vi.mocked(api.deletePersonalAccessToken).mockRejectedValue('nope');
+
+      const { result } = renderHook(() => usePersonalAccessTokens(api));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      await act(async () => {
+        await result.current.deleteToken('pat-id-1').catch(() => undefined);
+      });
+
+      await waitFor(() => expect(result.current.error).toBe('Failed to delete token'));
+    });
+  });
 });

@@ -510,6 +510,8 @@ export interface IdentityApi {
   createPersonalAccessToken(data: CreatePatInput): Promise<PatCreatedResponse>;
   /** `DELETE /pat/:id`. */
   revokePersonalAccessToken(id: string): Promise<void>;
+  /** `DELETE /pat/:id/permanent`: removes a revoked or expired token for good (409 while it is still active). */
+  deletePersonalAccessToken(id: string): Promise<void>;
   /** `GET /org/members?...` (the active organization). */
   getOrgMembers(params?: OrgMemberListParams): Promise<Paginated<OrgMember>>;
   /** `PATCH /org/members/:userId`. */
@@ -592,6 +594,9 @@ export function createIdentityApi(api: PlatformApiClient): IdentityApi {
     createPersonalAccessToken: (data) => api.post<PatCreatedResponse>('/pat', data),
     async revokePersonalAccessToken(id) {
       await api.delete<void>(`/pat/${id}`);
+    },
+    async deletePersonalAccessToken(id) {
+      await api.delete<void>(`/pat/${encodeURIComponent(id)}/permanent`);
     },
     getOrgMembers: (params) => api.get<Paginated<OrgMember>>(`/org/members${query(params)}`),
     updateOrgMember: (userId, data) => api.patch<OrgMember>(`/org/members/${encodeURIComponent(userId)}`, data),
