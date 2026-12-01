@@ -21,6 +21,10 @@ import { PrincipalCache } from '../auth/principal-cache/principal-cache.service'
 /** Audit actions of the PAT lifecycle (#724: `meta.orgId` names the bound org). */
 export const PAT_CREATED_AUDIT_ACTION = 'pat:created';
 export const PAT_REVOKED_AUDIT_ACTION = 'pat:revoked';
+/**
+ * Audit action written when a revoked or expired PAT is permanently deleted
+ * (#1225). `meta` carries `name`, `orgId` and `reason` (`revoked` | `expired`).
+ */
 export const PAT_DELETED_AUDIT_ACTION = 'pat:deleted';
 
 /** Who is creating a PAT, as the credential path that admitted them bound it (#724). */
