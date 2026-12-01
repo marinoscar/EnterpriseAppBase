@@ -568,6 +568,7 @@ export function defaultSessionOnlyHandlers(): OAuthSessionOnlyHandler[] {
     { controller: OAuthGrantsController, handler: 'revoke' },
     { controller: PatController, handler: 'createToken' },
     { controller: PatController, handler: 'revokeToken' },
+    { controller: PatController, handler: 'deleteToken' },
     { controller: AuthController, handler: 'switchOrg', deps: { authService } },
     { controller: AuthController, handler: 'logoutAll' },
     { controller: DeviceAuthController, handler: 'authorizeDevice' },

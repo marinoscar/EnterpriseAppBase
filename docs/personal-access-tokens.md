@@ -32,7 +32,9 @@ cannot be shown again. If you lose it, revoke it and create a new one.
 
 The Access Tokens page lists every token you own with its name, status
 (Active, Expired or Revoked), token prefix, created date, expiry and last-used
-time. **Revoke** stops a token immediately and cannot be undone.
+time. **Revoke** stops a token immediately and cannot be undone; the row stays
+in the list. **Delete** (only for revoked or expired tokens) removes the row for
+good, so revoke is always the first step for a live token.
 
 ## Using a Token
 
@@ -59,7 +61,8 @@ acts on the caller's own tokens. Full schemas are in `/api/docs` under
 |--------|-------|--------|
 | `POST` | `/api/pat` | `201` with the new token (the only time `token` is returned) |
 | `GET` | `/api/pat` | `200` with every token the caller owns, newest first |
-| `DELETE` | `/api/pat/{id}` | `204 No Content`; `404` if the token is not the caller's or is already revoked |
+| `DELETE` | `/api/pat/{id}` | Revoke: `204 No Content`; `404` if the token is not the caller's or is already revoked |
+| `DELETE` | `/api/pat/{id}/permanent` | Delete: `204 No Content` and the row is gone; `409` ("Revoke the token before deleting it") while the token is active; `404` if it is not the caller's. Session credentials only (an OAuth token is refused) |
 
 ### Create request
 
@@ -90,8 +93,8 @@ made the change; it works again only if the membership becomes active again
 before the token expires. A token created before organizations were bound to
 tokens has no organization: it keeps working in a single-organization
 deployment (the default organization) and is refused in multi-organization
-mode. Creating and revoking a token writes the `pat:created` / `pat:revoked`
-audit events, whose `meta` names the organization.
+mode. Creating, revoking and deleting a token writes the `pat:created` / `pat:revoked` /
+`pat:deleted` audit events (the delete event's `meta.reason` is `revoked` or `expired`), whose `meta` names the organization.
 
 ### Create response
 

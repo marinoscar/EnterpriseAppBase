@@ -137,10 +137,12 @@ describe('session-only actions refuse an oauth credential', () => {
   });
 
   it('PAT creation and revocation refuse it before touching the service', async () => {
-    const pats = { createToken: jest.fn(), revokeToken: jest.fn() };
+    const pats = { createToken: jest.fn(), revokeToken: jest.fn(), deleteToken: jest.fn() };
     const controller = new PatController(pats as never);
     await expect(controller.createToken({} as never, { userId: 'u' } as never, {} as never, oauth)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.revokeToken('00000000-0000-4000-8000-000000000001', 'u', oauth)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.deleteToken('00000000-0000-4000-8000-000000000001', 'u', oauth)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(pats.deleteToken).not.toHaveBeenCalled();
     expect(pats.createToken).not.toHaveBeenCalled();
     expect(pats.revokeToken).not.toHaveBeenCalled();
   });

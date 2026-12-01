@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PatService, computePatExpiry } from '../../../src/identity/pat/pat.service';
 import { PrismaService } from '../support/app-doubles';
 import { createMockPrismaService, MockPrismaService } from '../support/prisma.mock';
@@ -366,6 +366,63 @@ describe('PatService', () => {
 
       // Should not call update
       expect(mockPrisma.personalAccessToken.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteToken', () => {
+    const past = new Date(Date.now() - 3600000);
+
+    beforeEach(() => {
+      mockPrisma.$transaction.mockImplementation(async (arg: any) => arg(mockPrisma));
+    });
+
+    it('deletes a revoked token and audits it in the same transaction', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue({ ...mockPatRecord, revokedAt: past } as any);
+
+      await service.deleteToken(mockUserId, mockPatRecord.id);
+
+      expect(mockPrisma.personalAccessToken.findFirst).toHaveBeenCalledWith({
+        where: { id: mockPatRecord.id, userId: mockUserId },
+      });
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.personalAccessToken.delete).toHaveBeenCalledWith({ where: { id: mockPatRecord.id } });
+      expect(mockPrisma.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: mockUserId,
+          action: 'pat:deleted',
+          targetType: 'personal_access_token',
+          targetId: mockPatRecord.id,
+          meta: { name: 'My Token', orgId: null, reason: 'revoked' },
+        }),
+      });
+      expect(principalCache.invalidateUser).toHaveBeenCalledWith(mockUserId);
+    });
+
+    it('deletes an expired, unrevoked token with reason expired', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue({ ...mockPatRecord, expiresAt: past } as any);
+
+      await service.deleteToken(mockUserId, mockPatRecord.id);
+
+      expect(mockPrisma.personalAccessToken.delete).toHaveBeenCalled();
+      expect(mockPrisma.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ meta: expect.objectContaining({ reason: 'expired' }) }),
+      });
+    });
+
+    it('refuses an active token with 409 and keeps the row', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue(mockPatRecord as any);
+
+      await expect(service.deleteToken(mockUserId, mockPatRecord.id)).rejects.toThrow(ConflictException);
+      await expect(service.deleteToken(mockUserId, mockPatRecord.id)).rejects.toThrow('Revoke the token before deleting it');
+      expect(mockPrisma.personalAccessToken.delete).not.toHaveBeenCalled();
+      expect(mockPrisma.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown or foreign token', async () => {
+      mockPrisma.personalAccessToken.findFirst.mockResolvedValue(null);
+
+      await expect(service.deleteToken(mockUserId, 'nope')).rejects.toThrow(NotFoundException);
+      expect(mockPrisma.personalAccessToken.delete).not.toHaveBeenCalled();
     });
   });
 

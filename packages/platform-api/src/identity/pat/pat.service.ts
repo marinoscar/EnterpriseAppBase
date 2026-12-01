@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Logger,
@@ -20,6 +21,7 @@ import { PrincipalCache } from '../auth/principal-cache/principal-cache.service'
 /** Audit actions of the PAT lifecycle (#724: `meta.orgId` names the bound org). */
 export const PAT_CREATED_AUDIT_ACTION = 'pat:created';
 export const PAT_REVOKED_AUDIT_ACTION = 'pat:revoked';
+export const PAT_DELETED_AUDIT_ACTION = 'pat:deleted';
 
 /** Who is creating a PAT, as the credential path that admitted them bound it (#724). */
 export interface PatCreationContext {
@@ -254,6 +256,45 @@ export class PatService {
     this.principalCache?.invalidateUser(userId);
 
     this.logger.log(`Revoked PAT "${pat.name}" (${pat.id}) for user: ${userId}`);
+  }
+
+  /**
+   * Permanently delete a revoked or expired PAT (ownership-checked). An active
+   * token is refused (409): revoke stays the single kill switch, so a live
+   * credential never disappears without a `pat:revoked` record. The row and
+   * its `pat:deleted` audit event commit together.
+   */
+  async deleteToken(userId: string, tokenId: string): Promise<void> {
+    const pat = await this.prisma.personalAccessToken.findFirst({
+      where: { id: tokenId, userId },
+    });
+
+    if (!pat) {
+      throw new NotFoundException('Token not found');
+    }
+
+    const revoked = pat.revokedAt !== null;
+    if (!revoked && pat.expiresAt.getTime() > Date.now()) {
+      throw new ConflictException('Revoke the token before deleting it');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.personalAccessToken.delete({ where: { id: pat.id } });
+      await tx.auditEvent.create({
+        data: {
+          actorUserId: userId,
+          action: PAT_DELETED_AUDIT_ACTION,
+          targetType: 'personal_access_token',
+          targetId: pat.id,
+          meta: { name: pat.name, orgId: pat.orgId ?? null, reason: revoked ? 'revoked' : 'expired' },
+        },
+      });
+    });
+
+    // After the commit; nothing resolves through a dead token, but stay consistent with revoke.
+    this.principalCache?.invalidateUser(userId);
+
+    this.logger.log(`Deleted PAT "${pat.name}" (${pat.id}) for user: ${userId}`);
   }
 
   /**
