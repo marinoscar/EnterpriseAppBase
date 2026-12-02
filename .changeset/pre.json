@@ -151,6 +151,7 @@
     "oauth-server-web",
     "onboarding-datatable-exports",
     "otel-core-slice",
+    "pat-permanent-delete",
     "personal-access-token-extensible",
     "platform-api-core-slice",
     "platform-cli-deploy-app-dir",
