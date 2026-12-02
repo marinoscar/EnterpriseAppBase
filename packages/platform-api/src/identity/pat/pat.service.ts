@@ -24,6 +24,8 @@ export const PAT_REVOKED_AUDIT_ACTION = 'pat:revoked';
 /**
  * Audit action written when a revoked or expired PAT is permanently deleted
  * (#1225). `meta` carries `name`, `orgId` and `reason` (`revoked` | `expired`).
+ *
+ * @stability experimental
  */
 export const PAT_DELETED_AUDIT_ACTION = 'pat:deleted';
 
