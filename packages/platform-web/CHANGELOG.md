@@ -1,5 +1,15 @@
 # @marinoscar/platform-web
 
+## 0.1.0-next.42
+
+### Minor Changes
+
+- 86e3d38: Personal access tokens: `DELETE /api/pat/:id/permanent` removes a revoked or expired token (409 for an active one, `pat:deleted` audit); the tokens page offers Revoke and Delete separately and the identity fallback table renders cards on phones.
+
+### Patch Changes
+
+- @marinoscar/platform-contract@0.1.0-next.42
+
 ## 0.1.0-next.41
 
 ### Patch Changes
