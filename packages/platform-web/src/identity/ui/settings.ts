@@ -141,7 +141,7 @@ export const identityUserSettingsSections: {
   security: Object.freeze([
     {
       title: 'Access Tokens',
-      description: 'Create and revoke personal access tokens for API and CLI access.',
+      description: 'Create, revoke and delete personal access tokens for API and CLI access.',
       Icon: VpnKeyIcon,
       path: '/settings/tokens',
     },

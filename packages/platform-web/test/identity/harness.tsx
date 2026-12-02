@@ -89,6 +89,7 @@ const IDENTITY_API_MEMBERS: readonly (keyof IdentityApi)[] = [
   'getPersonalAccessTokens',
   'createPersonalAccessToken',
   'revokePersonalAccessToken',
+  'deletePersonalAccessToken',
   'getOrgMembers',
   'updateOrgMember',
   'removeOrgMember',

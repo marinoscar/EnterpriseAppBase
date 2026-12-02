@@ -15,7 +15,7 @@ describe('UserTokensPage', () => {
   it('displays its title and description', () => {
     render(<UserTokensPage />);
     expect(screen.getByRole('heading', { name: /access tokens/i })).toBeInTheDocument();
-    expect(screen.getByText(/create and revoke personal access tokens/i)).toBeInTheDocument();
+    expect(screen.getByText(/create, revoke and delete personal access tokens/i)).toBeInTheDocument();
   });
 
   it('renders PersonalAccessTokens', () => {

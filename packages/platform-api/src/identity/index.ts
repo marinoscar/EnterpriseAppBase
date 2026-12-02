@@ -392,7 +392,7 @@ export { UsersService } from './users/users.service';
 export { AllowlistModule } from './allowlist/allowlist.module';
 export { AllowlistService } from './allowlist/allowlist.service';
 export { PatModule } from './pat/pat.module';
-export { PatService } from './pat/pat.service';
+export { PatService, PAT_DELETED_AUDIT_ACTION } from './pat/pat.service';
 export { DeviceAuthModule } from './device-auth/device-auth.module';
 export { DeviceAuthService } from './device-auth/device-auth.service';
 export { OrganizationsModule } from './organizations/organizations.module';

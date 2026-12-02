@@ -53,6 +53,7 @@ describe('createIdentityApi', () => {
         'POST /auth/device/authorize': { success: true, message: 'ok' },
         'GET /pat': [],
         'DELETE /pat/p1': undefined,
+        'DELETE /pat/p1/permanent': undefined,
         '/org/members': page([]),
         'PATCH /org/members/u%2F1': {},
         '/admin/organizations': page([]),
@@ -67,6 +68,7 @@ describe('createIdentityApi', () => {
     await identity.authorizeDevice('ABCD-EFGH', true);
     await identity.getPersonalAccessTokens();
     await identity.revokePersonalAccessToken('p1');
+    await identity.deletePersonalAccessToken('p1');
     await identity.getOrgMembers({ status: 'all', search: '' });
     await identity.updateOrgMember('u/1', { roleName: 'viewer' });
     await identity.getOrganizations();
@@ -79,13 +81,14 @@ describe('createIdentityApi', () => {
       'POST /auth/device/authorize',
       'GET /pat',
       'DELETE /pat/p1',
+      'DELETE /pat/p1/permanent',
       'GET /org/members?status=all',
       'PATCH /org/members/u%2F1',
       'GET /admin/organizations',
       'PATCH /admin/organizations/o1',
     ]);
     expect(host.requests[3]?.body).toEqual({ userCode: 'ABCD-EFGH', approve: true });
-    expect(host.requests[9]?.body).toEqual({ name: 'New' });
+    expect(host.requests[10]?.body).toEqual({ name: 'New' });
   });
 });
 

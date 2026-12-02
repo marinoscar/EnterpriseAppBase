@@ -25,6 +25,8 @@ export interface UsePersonalAccessTokensReturn {
   createToken: (data: CreatePatInput) => Promise<PatCreatedResponse>;
   /** Revoke a token, then re-read. Rethrows on failure. */
   revokeToken: (id: string) => Promise<void>;
+  /** Delete a revoked or expired token permanently, then re-read. Rethrows on failure. */
+  deleteToken: (id: string) => Promise<void>;
 }
 
 /**
@@ -91,9 +93,24 @@ export function usePersonalAccessTokens(api?: IdentityApi): UsePersonalAccessTok
     [identity, fetchTokens, isMounted],
   );
 
+  const deleteToken = useCallback(
+    async (id: string) => {
+      setError(null);
+      try {
+        await identity.deletePersonalAccessToken(id);
+        await fetchTokens();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to delete token';
+        if (isMounted()) setError(message);
+        throw err;
+      }
+    },
+    [identity, fetchTokens, isMounted],
+  );
+
   useEffect(() => {
     void fetchTokens();
   }, [fetchTokens]);
 
-  return { tokens, isLoading, error, fetchTokens, createToken, revokeToken };
+  return { tokens, isLoading, error, fetchTokens, createToken, revokeToken, deleteToken };
 }

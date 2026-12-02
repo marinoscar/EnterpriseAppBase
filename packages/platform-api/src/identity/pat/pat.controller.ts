@@ -123,4 +123,25 @@ export class PatController {
     refuseOAuthCredential(credential);
     await this.patService.revokeToken(userId, id);
   }
+
+  // A distinct two-segment path: `DELETE :id` only matches one segment, so the routes cannot clash.
+  @Delete(':id/permanent')
+  @Auth()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Permanently delete a revoked or expired Personal Access Token',
+    description: 'Removes the row and writes a `pat:deleted` audit event. An active token must be revoked first.',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiResponse({ status: 204, description: 'Token deleted' })
+  @ApiResponse({ status: 404, description: 'Token not found' })
+  @ApiResponse({ status: 409, description: 'Token is still active: revoke it first' })
+  async deleteToken(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+    @AuthCredential() credential?: AuthCredentialInfo | null,
+  ): Promise<void> {
+    refuseOAuthCredential(credential);
+    await this.patService.deleteToken(userId, id);
+  }
 }

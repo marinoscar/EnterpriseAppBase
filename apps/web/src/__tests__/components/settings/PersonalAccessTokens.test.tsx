@@ -15,7 +15,11 @@
  *    it, rather than asserting the flag.
  *  - **PAT names are not unique**, so the row-unique scalar carries an
  *    id-derived suffix — otherwise twenty rows would offer twenty controls all
- *    announced as "Revoke for ci-token".
+ *    announced as "Row actions for ci-token".
+ *  - **Revoke and Delete are both reachable on every row** (issue #1225):
+ *    with two row actions the DataTable puts them behind the row's actions
+ *    menu, on desktop and on a phone card alike. Revoke is enabled only for an
+ *    active token, Delete only for a revoked or expired one.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -94,6 +98,7 @@ const createdResponse: PatCreatedResponse = {
 const mockFetchTokens = vi.fn();
 const mockCreateToken = vi.fn();
 const mockRevokeToken = vi.fn();
+const mockDeleteToken = vi.fn();
 
 function setHookState({
   tokens = [] as PersonalAccessToken[],
@@ -107,6 +112,7 @@ function setHookState({
     fetchTokens: mockFetchTokens,
     createToken: mockCreateToken,
     revokeToken: mockRevokeToken,
+    deleteToken: mockDeleteToken,
   });
 }
 
@@ -117,6 +123,16 @@ function renderPats(width = 1400) {
 
 /** The accessible name a row's controls get: name + id-derived suffix. */
 const rowLabel = (token: PersonalAccessToken) => `${token.name} (${token.id.slice(0, 8)})`;
+
+/** Opens a row's actions menu and returns its Revoke and Delete items. */
+async function openRowMenu(user: ReturnType<typeof userEvent.setup>, token: PersonalAccessToken) {
+  await user.click(screen.getByRole('button', { name: `Row actions for ${rowLabel(token)}` }));
+  const menu = await screen.findByRole('menu');
+  return {
+    revoke: within(menu).getByRole('menuitem', { name: /^Revoke/ }),
+    remove: within(menu).getByRole('menuitem', { name: /^Delete/ }),
+  };
+}
 
 // ---------------------------------------------------------------------------
 
@@ -132,6 +148,7 @@ describe('PersonalAccessTokens', () => {
     vi.spyOn(api, 'patch').mockResolvedValue({} as never);
     mockCreateToken.mockResolvedValue(createdResponse);
     mockRevokeToken.mockResolvedValue(undefined);
+    mockDeleteToken.mockResolvedValue(undefined);
     setHookState();
   });
 
@@ -230,8 +247,8 @@ describe('PersonalAccessTokens', () => {
       await waitFor(() => expect(screen.getAllByText('CI Pipeline')).toHaveLength(2));
 
       // Both cells still READ "CI Pipeline" — the suffix is on the scalar only.
-      const first = screen.getByRole('button', { name: `Revoke for ${rowLabel(activeToken)}` });
-      const second = screen.getByRole('button', { name: `Revoke for ${rowLabel(twin)}` });
+      const first = screen.getByRole('button', { name: `Row actions for ${rowLabel(activeToken)}` });
+      const second = screen.getByRole('button', { name: `Row actions for ${rowLabel(twin)}` });
       expect(first).not.toBe(second);
     });
   });
@@ -247,9 +264,8 @@ describe('PersonalAccessTokens', () => {
       renderPats();
 
       await screen.findByText('CI Pipeline');
-      await user.click(
-        screen.getByRole('button', { name: `Revoke for ${rowLabel(activeToken)}` }),
-      );
+      const { revoke } = await openRowMenu(user, activeToken);
+      await user.click(revoke);
 
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText('Revoke token?')).toBeInTheDocument();
@@ -259,17 +275,68 @@ describe('PersonalAccessTokens', () => {
       await waitFor(() => expect(mockRevokeToken).toHaveBeenCalledWith('pat-id-1'));
     });
 
-    it('disables the action on an expired or revoked token rather than removing it', async () => {
-      setHookState({ tokens: [expiredToken, revokedToken] });
+    it('enables Revoke and disables Delete for an active token', async () => {
+      const user = userEvent.setup();
+      setHookState({ tokens: [activeToken] });
       renderPats();
 
+      await screen.findByText('CI Pipeline');
+      const { revoke, remove } = await openRowMenu(user, activeToken);
+      expect(revoke).not.toHaveAttribute('aria-disabled', 'true');
+      expect(remove).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it.each([
+      ['expired', expiredToken],
+      ['revoked', revokedToken],
+    ])('disables Revoke and enables Delete for an %s token', async (_label, token) => {
+      const user = userEvent.setup();
+      setHookState({ tokens: [token] });
+      renderPats();
+
+      await screen.findByText(token.name);
+      const { revoke, remove } = await openRowMenu(user, token);
+      expect(revoke).toHaveAttribute('aria-disabled', 'true');
+      expect(remove).not.toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  // =========================================================================
+  // Permanent deletion (issue #1225)
+  // =========================================================================
+
+  describe('deletion', () => {
+    it('routes delete through its own confirmation dialog', async () => {
+      const user = userEvent.setup();
+      setHookState({ tokens: [revokedToken] });
+      renderPats();
+
+      await screen.findByText('Revoked Token');
+      const { remove } = await openRowMenu(user, revokedToken);
+      await user.click(remove);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Delete token?')).toBeInTheDocument();
+      expect(within(dialog).getByText(/permanently\. This cannot be undone\./)).toBeInTheDocument();
+      expect(mockDeleteToken).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(mockDeleteToken).toHaveBeenCalledWith('pat-id-3'));
+    });
+
+    it('keeps both actions reachable on a phone card', async () => {
+      const user = userEvent.setup();
+      setHookState({ tokens: [expiredToken] });
+      renderPats(360);
+
       await screen.findByText('Old Token');
-      expect(
-        screen.getByRole('button', { name: `Revoke for ${rowLabel(expiredToken)}` }),
-      ).toBeDisabled();
-      expect(
-        screen.getByRole('button', { name: `Revoke for ${rowLabel(revokedToken)}` }),
-      ).toBeDisabled();
+      expect(screen.getAllByTestId('datatable-card')).toHaveLength(1);
+      const { revoke, remove } = await openRowMenu(user, expiredToken);
+      expect(revoke).toHaveAttribute('aria-disabled', 'true');
+      await user.click(remove);
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(mockDeleteToken).toHaveBeenCalledWith('pat-id-2'));
     });
   });
 

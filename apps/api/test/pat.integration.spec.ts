@@ -361,6 +361,109 @@ describe('Personal Access Tokens (Integration)', () => {
   });
 
   // ============================================================================
+  // DELETE /api/pat/:id/permanent
+  // ============================================================================
+
+  describe('DELETE /api/pat/:id/permanent', () => {
+    const buildPat = (userId: string, patId: string, over: Record<string, unknown> = {}) => {
+      const now = new Date();
+      return {
+        id: patId,
+        userId,
+        name: 'Token to Delete',
+        tokenHash: 'hash',
+        tokenPrefix: 'pat_del',
+        durationValue: 30,
+        durationUnit: 'days',
+        expiresAt: new Date(now.getTime() + 30 * 86400000),
+        lastUsedAt: null,
+        revokedAt: null,
+        orgId: null,
+        createdAt: now,
+        updatedAt: now,
+        ...over,
+      };
+    };
+
+    beforeEach(() => {
+      context.prismaMock.$transaction.mockImplementation(async (arg: any) =>
+        typeof arg === 'function' ? arg(context.prismaMock) : Promise.all(arg),
+      );
+    });
+
+    it('should return 401 when not authenticated', async () => {
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${randomUUID()}/permanent`)
+        .expect(401);
+    });
+
+    it('should delete a revoked token (204) and write the audit event', async () => {
+      const user = await createMockAdminUser(context);
+      const patId = randomUUID();
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(
+        buildPat(user.id, patId, { revokedAt: new Date(Date.now() - 3600000) }),
+      );
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${patId}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(204);
+
+      expect(context.prismaMock.personalAccessToken.delete).toHaveBeenCalledWith({ where: { id: patId } });
+      expect(context.prismaMock.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ action: 'pat:deleted', targetId: patId }),
+      });
+    });
+
+    it('should delete an expired token (204)', async () => {
+      const user = await createMockAdminUser(context);
+      const patId = randomUUID();
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(
+        buildPat(user.id, patId, { expiresAt: new Date(Date.now() - 1000) }),
+      );
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${patId}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(204);
+
+      expect(context.prismaMock.personalAccessToken.delete).toHaveBeenCalled();
+    });
+
+    it('should refuse an active token with 409 and keep the row', async () => {
+      const user = await createMockAdminUser(context);
+      const patId = randomUUID();
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(buildPat(user.id, patId));
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${patId}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(409);
+
+      expect(context.prismaMock.personalAccessToken.delete).not.toHaveBeenCalled();
+    });
+
+    it('should return 404 for an unknown or foreign token', async () => {
+      const user = await createMockAdminUser(context);
+      context.prismaMock.personalAccessToken.findFirst.mockResolvedValue(null);
+
+      await request(context.app.getHttpServer())
+        .delete(`/api/pat/${randomUUID()}/permanent`)
+        .set(authHeader(user.accessToken))
+        .expect(404);
+    });
+
+    it('should return 400 for an invalid UUID', async () => {
+      const user = await createMockAdminUser(context);
+
+      await request(context.app.getHttpServer())
+        .delete('/api/pat/not-a-valid-uuid/permanent')
+        .set(authHeader(user.accessToken))
+        .expect(400);
+    });
+  });
+
+  // ============================================================================
   // DELETE /api/pat/:id
   // ============================================================================
 
