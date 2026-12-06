@@ -180,6 +180,16 @@
         "default": "./dist/cjs/db-backup/index.js"
       }
     },
+    "./software-update": {
+      "import": {
+        "types": "./dist/esm/software-update/index.d.ts",
+        "default": "./dist/esm/software-update/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/software-update/index.d.ts",
+        "default": "./dist/cjs/software-update/index.js"
+      }
+    },
     "./android-app": {
       "import": {
         "types": "./dist/esm/android-app/index.d.ts",

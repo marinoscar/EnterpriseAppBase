@@ -57,6 +57,7 @@ Standalone: **Yes** means the slice imports and runs with the foundation slices 
 | [`ai`](#ai) | The AI platform: multi-provider, bring-your-own-key AI behind `AiService.forUser`, with organization keys, caps, usage and cost accounting, and the admin and user pages. | API, Web, Contract | `core`, `credentials`, `datatable`, `doctor`, `identity`, `jobs`, `nodes`, `otel-core`, `settings`, `storage` | With slices |
 | [`db-backup`](#db-backup) | Database backup and restore: streamed `pg_dump` into object storage, schedule and retention, the guarded in-app restore and the admin page. | API, Web, Contract | `core`, `doctor`, `email`, `identity`, `jobs`, `otel-core`, `settings`, `storage` | With slices |
 | [`android-app`](#android-app) | The server half of the Android companion: trusted apps and Digital Asset Links, hosted APK releases with signed downloads, the `android_app` push channel and the admin page. | API, Web, Contract | `core`, `doctor`, `identity`, `notifications`, `settings`, `storage` | With slices |
+| [`software-update`](#software-update) | Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history. | Contract | none | With slices |
 | [`user-data`](#user-data) | Deleting data: per-user data reset with scopes, the admin factory reset and organization offboarding, driven by registered categories and a relation-ordered purge planner. | API, Web, Contract | `core`, `doctor`, `exports`, `host`, `identity`, `jobs`, `otel-core`, `sharing`, `storage` | With slices |
 | [`webhooks`](#webhooks) | Outbound signed webhooks: endpoints for a member, an organization or the deployment, an open event catalog, an SSRF-safe delivery job with retries and a circuit breaker, domain-event bridges and a notification channel. | API, Web, Contract | `core`, `credentials`, `datatable`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core` | With slices |
 | [`alerts`](#alerts) | Alert rules over telemetry metrics, worker-node events and fleet health, incidents with a pending, firing and resolved state machine, notifications and optional webhooks on a transition, and the admin routes. | API, Web, Contract | `core`, `datatable`, `doctor`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `telemetry` | With slices |
@@ -609,6 +610,24 @@ None.
 **Permissions it adds.** none declared by this slice
 
 **Standalone (With slices).** Imports core, identity, settings, storage and notifications. The Android project itself ships in `@marinoscar/platform-infra`. Transitive slice dependencies in API: `core`, `credentials`, `doctor`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `settings`, `storage`.
+
+### software-update
+
+**What it gives you.** Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history.
+
+**What it is** (from its README). The wire contract of the software update slice: the signed request the API drops into the host spool, the files the host runner writes back (`status.json`, `events.jsonl`, `check.json`, `runner.json`) and every admin route under `/api/admin/software-update`, as zod schemas with their inferred types, and more.
+
+| Part | Import paths | Depends on (slices) | Install beyond the required peers | README |
+|---|---|---|---|---|
+| Contract (`platform-contract`) | `/software-update` | none | none | [README](../packages/platform-contract/src/software-update/README.md) |
+
+**Admin and settings cards.**
+
+None.
+
+**Permissions it adds.** none declared by this slice
+
+**Standalone (With slices).** Needs a VPS deployment with the host runner installed (`deploy runner install`); the optional database backup port is bound by the app.
 
 ### user-data
 

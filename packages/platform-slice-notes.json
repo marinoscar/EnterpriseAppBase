@@ -186,6 +186,14 @@
         "note": "Imports core, identity, settings, storage and notifications. The Android project itself ships in `@marinoscar/platform-infra`."
       }
     },
+    "software-update": {
+      "group": "feature",
+      "gives": "Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history.",
+      "standalone": {
+        "level": "with-slices",
+        "note": "Needs a VPS deployment with the host runner installed (`deploy runner install`); the optional database backup port is bound by the app."
+      }
+    },
     "user-data": {
       "group": "feature",
       "gives": "Deleting data: per-user data reset with scopes, the admin factory reset and organization offboarding, driven by registered categories and a relation-ordered purge planner.",
