@@ -23,7 +23,7 @@ describe('the app fills userOwnedModelRegistry', () => {
     'UserIdentity', 'UserRole', 'UserSettings', 'RefreshToken', 'PersonalAccessToken', 'DeviceCode', 'Membership',
     'Notification', 'PushSubscription', 'NodeCredential', 'UserAiKey', 'WorkerNode', 'StorageObject',
     'NotificationDelivery', 'AiRun', 'AiUsageEvent', 'SystemSettings', 'AuditEvent', 'AllowedEmail',
-    'NotificationBroadcast', 'DatabaseBackupRun', 'Organization', 'Invite', 'AiModel',
+    'NotificationBroadcast', 'DatabaseBackupRun', 'SoftwareUpdateRun', 'Organization', 'Invite', 'AiModel',
     // sharing (#728, #729)
     'GroupMember', 'GroupInvite', 'Group', 'Grant',
     // settings (#733)
@@ -46,12 +46,12 @@ describe('the app fills userOwnedModelRegistry', () => {
     expect(userOwnedModelRegistry.list()).toEqual([...PLATFORM_USER_OWNED_MODELS, ...APP_USER_OWNED_MODELS]);
   });
 
-  it('holds 37 models and 45 User foreign keys (the sharing slice adds 4 and 8: groups #728, grants #729; settings 1 and 1, #733; org credentials 1 and 1, #735; android-app 1 and 1, #746; webhooks 1 and 1, #1046; storage migration 1 and 2, #1093; OAuth server 2 and 2, #1180)', () => {
+  it('holds 38 models and 46 User foreign keys (the sharing slice adds 4 and 8: groups #728, grants #729; settings 1 and 1, #733; org credentials 1 and 1, #735; android-app 1 and 1, #746; webhooks 1 and 1, #1046; storage migration 1 and 2, #1093; OAuth server 2 and 2, #1180; software update 1 and 1, #1232)', () => {
     const fields = userOwnedModelRegistry
       .list()
       .flatMap((def) => [...(def.ownerField ? [def.ownerField] : []), ...(def.actorFields ?? [])]);
-    expect(userOwnedModelRegistry.size).toBe(37);
-    expect(fields).toHaveLength(45);
+    expect(userOwnedModelRegistry.size).toBe(38);
+    expect(fields).toHaveLength(46);
   });
 
   it('gives every entry a non-empty rationale', () => {

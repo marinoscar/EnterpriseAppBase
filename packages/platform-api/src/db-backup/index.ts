@@ -142,6 +142,11 @@ export {
 export type { DbBackupAppMetricDef } from './db-backup.registrations';
 
 // ---- the services an app may drive ----------------------------------------------------
+export { DbBackupSoftwareUpdateBackup } from './software-update-backup.binding';
+export type {
+  SoftwareUpdateBackupAvailability as DbBackupSoftwareUpdateAvailability,
+  SoftwareUpdateBackupStarted as DbBackupSoftwareUpdateStarted,
+} from './software-update-backup.binding';
 export { DatabaseBackupRunnerService, BACKUP_JOB_TYPE } from './db-backup-runner.service';
 /** @stability experimental */
 export type { CancelBackupResult, QueuedBackup, StartBackupInput } from './db-backup-runner.service';

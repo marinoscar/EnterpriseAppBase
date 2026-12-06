@@ -155,9 +155,9 @@ describe('permission registry', () => {
       expect(permissionRegistry.ids()).toEqual(Object.values(PERMISSIONS));
     });
 
-    it('declares 61 permissions and 4 roles, each exactly once', () => {
-      expect(permissionRegistry.size).toBe(61);
-      expect(new Set(Object.values(PERMISSIONS)).size).toBe(61);
+    it('declares 63 permissions and 4 roles, each exactly once', () => {
+      expect(permissionRegistry.size).toBe(63);
+      expect(new Set(Object.values(PERMISSIONS)).size).toBe(63);
       expect(roleRegistry.size).toBe(4);
     });
   });

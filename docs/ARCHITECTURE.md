@@ -671,6 +671,8 @@ This is the single home for the matrix. Source: each permission's `defaultGrants
 | `orgs:offboard` | system | ✓ | | | | `/api/admin/orgs/:orgId/offboarding/*`: delete an organization with its data, members and invitations (multi-org mode, #743) |
 | `alerts:read` | system | ✓ | | | | `GET /api/admin/alerts/*` (rules, kinds, incidents, summary): view alert rules and incidents (`@marinoscar/platform-api/alerts`, #1047) |
 | `alerts:write` | system | ✓ | | | | `POST`/`PATCH`/`DELETE /api/admin/alerts/rules`, `POST .../rules/:id/test`, `POST .../incidents/:id/acknowledge`: edit rules, dry-run them, acknowledge incidents (#1047) |
+| `software_update:read` | system | ✓ | | | | `GET /api/admin/software-update/*` (status, form, runs, run events): view the update status and its runs (`@marinoscar/platform-api/software-update`, #1232) |
+| `software_update:write` | system | ✓ | | | | `POST /api/admin/software-update/check`, `/runs`, `/runs/:id/cancel`: check for an update, start one, cancel one (#1232) |
 | `webhooks:read` | org | | ✓ | ✓ | ✓ | `GET /api/webhooks/*`: a member's own webhook endpoints and their deliveries; another member's endpoint is a 404 (`@marinoscar/platform-api/webhooks`, #1046) |
 | `webhooks:write` | org | | ✓ | ✓ | ✓ | `POST`/`PATCH`/`DELETE /api/webhooks`, `rotate-secret`, `test`, `redeliver`: manage one's own endpoints (#1046) |
 | `org_webhooks:read` | org | | ✓ | | | `GET /api/org/webhooks/*`: the active organization's shared endpoints and deliveries (#1046) |

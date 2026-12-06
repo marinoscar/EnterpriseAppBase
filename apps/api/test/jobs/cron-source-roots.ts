@@ -59,6 +59,9 @@ export const ALERTS_SLICE_SOURCE_ROOT = join(REPO, 'packages', 'platform-api', '
 /** The packaged webhooks slice's source root (#1046: the delivery purge cron, the domain-event bridges). */
 export const WEBHOOKS_SLICE_SOURCE_ROOT = join(REPO, 'packages', 'platform-api', 'src', 'webhooks');
 
+/** The packaged software-update slice's source root (#1232: the reconcile cron). */
+export const SOFTWARE_UPDATE_SLICE_SOURCE_ROOT = join(REPO, 'packages', 'platform-api', 'src', 'software-update');
+
 /** Every root the rule scans. */
 export const CRON_SOURCE_ROOTS: readonly string[] = [
   API_SOURCE_ROOT,
@@ -75,4 +78,5 @@ export const CRON_SOURCE_ROOTS: readonly string[] = [
   HOST_SLICE_SOURCE_ROOT,
   WEBHOOKS_SLICE_SOURCE_ROOT,
   ALERTS_SLICE_SOURCE_ROOT,
+  SOFTWARE_UPDATE_SLICE_SOURCE_ROOT,
 ];

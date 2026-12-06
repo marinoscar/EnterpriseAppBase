@@ -455,6 +455,21 @@
       "file": "packages/platform-contract/src/identity/oauth.ts",
       "symbol": "z.enum(OAUTH_APPLICATION_TYPES)",
       "reason": "RFC 7591 application_type: web or native, a protocol discriminator that decides the redirect URI rules, not an implementation id"
+    },
+    {
+      "file": "packages/platform-contract/src/software-update/constants.ts",
+      "symbol": "RUNNER_EVENT_TYPES",
+      "reason": "the wire discriminator of the events the host runner writes to events.jsonl; the runner and the API must agree on it exactly, not an implementation id"
+    },
+    {
+      "file": "packages/platform-contract/src/software-update/constants.ts",
+      "symbol": "UPDATE_FORM_OPTION_IDS",
+      "reason": "the web-safe subset of deploy update flags; a deliberately closed security allowlist (role and credential flags must never cross the spool)"
+    },
+    {
+      "file": "packages/platform-contract/src/software-update/schemas.ts",
+      "symbol": "z.enum(RUNNER_EVENT_TYPES)",
+      "reason": "the schema of the same events.jsonl wire discriminator"
     }
   ]
 }

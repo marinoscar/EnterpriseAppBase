@@ -38,7 +38,7 @@ Standalone: **Yes** means the slice imports and runs with the foundation slices 
 | [`doctor`](#doctor) | The admin Doctor: a read-only check registry every slice adds its checks to, the report, the support bundle and the Doctor page. | API, Web, Contract | `core` | With slices |
 | [`otel-core`](#otel-core) | The OpenTelemetry SDK behind a runtime export gate, the metric name registry and the `@Trace()` decorator, so a service emits traces and metrics without owning an exporter. | API | `core` | Yes |
 | [`telemetry`](#telemetry) | Observability for the app: the runtime-configured GreptimeDB connection, the SQL explorer, the AI assistant, the dashboard with its health verdict and metric groups, and the retention job. | API, Web, Contract, CLI, Infra | `core`, `credentials`, `doctor`, `otel-core`, `settings` | With app ports |
-| [`manifest`](#manifest) | The platform roles, the permission sets every slice declares and the model-ownership inventory the app reads once, instead of listing them slice by slice. | API | `ai`, `alerts`, `android-app`, `core`, `credentials`, `db-backup`, `identity`, `jobs`, `nodes`, `notifications`, `settings`, `sharing`, `storage`, `telemetry`, `user-data`, `webhooks` | With slices |
+| [`manifest`](#manifest) | The platform roles, the permission sets every slice declares and the model-ownership inventory the app reads once, instead of listing them slice by slice. | API | `ai`, `alerts`, `android-app`, `core`, `credentials`, `db-backup`, `identity`, `jobs`, `nodes`, `notifications`, `settings`, `sharing`, `software-update`, `storage`, `telemetry`, `user-data`, `webhooks` | With slices |
 | [`host`](#host) | The host core: the event bus, maintenance mode with its guard, the response envelope, the exception filter, request ids, health, CORS, the OpenAPI document and the About page. | API, Web | `core`, `db-backup`, `doctor`, `identity`, `nodes`, `otel-core`, `settings` | With slices |
 | [`shell`](#shell) | The web app shell: layout, app bar, navigation rail with Console mode, bottom navigation, user menu and the shell theme. | Web | `core`, `identity`, `settings` | With slices |
 | [`datatable`](#datatable) | The responsive `DataTable`: a virtualized grid on desktop and cards on phones, with sort, filter, selection, CSV export and per-user column preferences. | Web | `core` | Yes |
@@ -57,7 +57,7 @@ Standalone: **Yes** means the slice imports and runs with the foundation slices 
 | [`ai`](#ai) | The AI platform: multi-provider, bring-your-own-key AI behind `AiService.forUser`, with organization keys, caps, usage and cost accounting, and the admin and user pages. | API, Web, Contract | `core`, `credentials`, `datatable`, `doctor`, `identity`, `jobs`, `nodes`, `otel-core`, `settings`, `storage` | With slices |
 | [`db-backup`](#db-backup) | Database backup and restore: streamed `pg_dump` into object storage, schedule and retention, the guarded in-app restore and the admin page. | API, Web, Contract | `core`, `doctor`, `email`, `identity`, `jobs`, `otel-core`, `settings`, `storage` | With slices |
 | [`android-app`](#android-app) | The server half of the Android companion: trusted apps and Digital Asset Links, hosted APK releases with signed downloads, the `android_app` push channel and the admin page. | API, Web, Contract | `core`, `doctor`, `identity`, `notifications`, `settings`, `storage` | With slices |
-| [`software-update`](#software-update) | Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history. | Contract | none | With slices |
+| [`software-update`](#software-update) | Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history. | API, Contract | `core`, `host`, `identity`, `jobs`, `notifications` | With slices |
 | [`user-data`](#user-data) | Deleting data: per-user data reset with scopes, the admin factory reset and organization offboarding, driven by registered categories and a relation-ordered purge planner. | API, Web, Contract | `core`, `doctor`, `exports`, `host`, `identity`, `jobs`, `otel-core`, `sharing`, `storage` | With slices |
 | [`webhooks`](#webhooks) | Outbound signed webhooks: endpoints for a member, an organization or the deployment, an open event catalog, an SSRF-safe delivery job with retries and a circuit breaker, domain-event bridges and a notification channel. | API, Web, Contract | `core`, `credentials`, `datatable`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core` | With slices |
 | [`alerts`](#alerts) | Alert rules over telemetry metrics, worker-node events and fleet health, incidents with a pending, firing and resolved state machine, notifications and optional webhooks on a transition, and the admin routes. | API, Web, Contract | `core`, `datatable`, `doctor`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `telemetry` | With slices |
@@ -198,7 +198,7 @@ None.
 
 | Part | Import paths | Depends on (slices) | Install beyond the required peers | README |
 |---|---|---|---|---|
-| API (`platform-api`) | `/manifest` | `core`, `identity`, `settings`, `credentials`, `sharing`, `storage`, `jobs`, `nodes`, `notifications`, `ai`, `telemetry`, `db-backup`, `android-app`, `user-data`, `webhooks`, `alerts` | `@nestjs/config`, `@nestjs/event-emitter`, `@nestjs/jwt`, `@nestjs/passport`, `@nestjs/schedule`, `@nestjs/terminus`, `@prisma/client-runtime-utils`, `fastify`, `passport` | [README](../packages/platform-api/src/manifest/README.md) |
+| API (`platform-api`) | `/manifest` | `core`, `identity`, `settings`, `credentials`, `sharing`, `storage`, `jobs`, `nodes`, `notifications`, `ai`, `telemetry`, `db-backup`, `android-app`, `user-data`, `webhooks`, `alerts`, `software-update` | `@nestjs/config`, `@nestjs/event-emitter`, `@nestjs/jwt`, `@nestjs/passport`, `@nestjs/schedule`, `@nestjs/terminus`, `@prisma/client-runtime-utils`, `fastify`, `passport` | [README](../packages/platform-api/src/manifest/README.md) |
 
 **Admin and settings cards.**
 
@@ -206,7 +206,7 @@ None.
 
 **Permissions it adds.** none declared by this slice
 
-**Standalone (With slices).** Imports every declaring slice, so it pulls in the whole permission surface. Use it when the app mounts most slices; skip it when the app mounts one. Transitive slice dependencies in API: `ai`, `alerts`, `android-app`, `core`, `credentials`, `db-backup`, `doctor`, `email`, `exports`, `host`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `settings`, `sharing`, `storage`, `telemetry`, `user-data`, `webhooks`.
+**Standalone (With slices).** Imports every declaring slice, so it pulls in the whole permission surface. Use it when the app mounts most slices; skip it when the app mounts one. Transitive slice dependencies in API: `ai`, `alerts`, `android-app`, `core`, `credentials`, `db-backup`, `doctor`, `email`, `exports`, `host`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `settings`, `sharing`, `software-update`, `storage`, `telemetry`, `user-data`, `webhooks`.
 
 ### host
 
@@ -615,19 +615,20 @@ None.
 
 **What it gives you.** Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history.
 
-**What it is** (from its README). The wire contract of the software update slice: the signed request the API drops into the host spool, the files the host runner writes back (`status.json`, `events.jsonl`, `check.json`, `runner.json`) and every admin route under `/api/admin/software-update`, as zod schemas with their inferred types, and more.
+**What it is** (from its README). The software-update slice: an administrator checks for a newer release and starts an update from the admin UI.
 
 | Part | Import paths | Depends on (slices) | Install beyond the required peers | README |
 |---|---|---|---|---|
+| API (`platform-api`) | `/software-update` | `core`, `identity`, `jobs`, `notifications`, `host` | `@nestjs/config`, `@nestjs/event-emitter`, `@nestjs/jwt`, `@nestjs/passport`, `@nestjs/schedule`, `@nestjs/terminus`, `@prisma/client-runtime-utils`, `fastify`, `passport` | [README](../packages/platform-api/src/software-update/README.md) |
 | Contract (`platform-contract`) | `/software-update` | none | none | [README](../packages/platform-contract/src/software-update/README.md) |
 
 **Admin and settings cards.**
 
 None.
 
-**Permissions it adds.** none declared by this slice
+**Permissions it adds.** `software_update:{read,write}`
 
-**Standalone (With slices).** Needs a VPS deployment with the host runner installed (`deploy runner install`); the optional database backup port is bound by the app.
+**Standalone (With slices).** Needs a VPS deployment with the host runner installed (`deploy runner install`); the optional database backup port is bound by the app. Transitive slice dependencies in API: `core`, `credentials`, `db-backup`, `doctor`, `email`, `host`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `settings`, `storage`.
 
 ### user-data
 

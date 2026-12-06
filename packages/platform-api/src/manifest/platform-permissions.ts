@@ -25,6 +25,7 @@ import { NODES_PERMISSIONS } from '../nodes/index';
 import { BROADCASTS_PERMISSIONS, ORG_BROADCASTS_PERMISSIONS, PUSH_PERMISSIONS } from '../notifications/index';
 import { ORG_SETTINGS_PERMISSIONS, SETTINGS_PERMISSIONS } from '../settings/index';
 import { SHARING_PERMISSION_DECLARATIONS } from '../sharing/index';
+import { SOFTWARE_UPDATE_PERMISSIONS } from '../software-update/index';
 import { STORAGE_CONFIG_PERMISSIONS, STORAGE_PERMISSIONS } from '../storage/index';
 import { TELEMETRY_PERMISSION_DECLARATIONS } from '../telemetry/index';
 import { USER_DATA_PERMISSIONS } from '../user-data/index';
@@ -54,7 +55,8 @@ export const PLATFORM_PERMISSION_SLICES: readonly [
   'user-data',
   'webhooks',
   'alerts',
-] = ['settings', 'identity', 'storage', 'jobs', 'nodes', 'db-backup', 'notifications', 'ai', 'telemetry', 'sharing', 'user-data', 'webhooks', 'alerts'];
+  'software-update',
+] = ['settings', 'identity', 'storage', 'jobs', 'nodes', 'db-backup', 'notifications', 'ai', 'telemetry', 'sharing', 'user-data', 'webhooks', 'alerts', 'software-update'];
 
 /**
  * One platform slice that declares permissions: a member of {@link PLATFORM_PERMISSION_SLICES}.
@@ -130,6 +132,8 @@ export const PLATFORM_PERMISSION_SETS: readonly PlatformPermissionSet[] = Object
   { slice: 'alerts', name: 'ALERTS_PERMISSIONS', permissions: ALERTS_PERMISSIONS },
   // PP-15.5 (#1183): the OAuth server's two Admin-only system permissions, appended last.
   { slice: 'identity', name: 'OAUTH_CLIENTS_PERMISSIONS', permissions: OAUTH_CLIENTS_PERMISSIONS },
+  // #1232: the software-update slice's two Admin-only system permissions, appended last.
+  { slice: 'software-update', name: 'SOFTWARE_UPDATE_PERMISSIONS', permissions: SOFTWARE_UPDATE_PERMISSIONS },
 ] satisfies PlatformPermissionSet[]);
 
 /**
@@ -160,7 +164,8 @@ export const PLATFORM_PERMISSIONS: typeof SETTINGS_PERMISSIONS &
   typeof ORG_WEBHOOKS_PERMISSIONS &
   typeof SYSTEM_WEBHOOKS_PERMISSIONS &
   typeof ALERTS_PERMISSIONS &
-  typeof OAUTH_CLIENTS_PERMISSIONS = Object.freeze({
+  typeof OAUTH_CLIENTS_PERMISSIONS &
+  typeof SOFTWARE_UPDATE_PERMISSIONS = Object.freeze({
   ...SETTINGS_PERMISSIONS,
   ...USERS_PERMISSIONS,
   ...ALLOWLIST_PERMISSIONS,
@@ -183,4 +188,5 @@ export const PLATFORM_PERMISSIONS: typeof SETTINGS_PERMISSIONS &
   ...SYSTEM_WEBHOOKS_PERMISSIONS,
   ...ALERTS_PERMISSIONS,
   ...OAUTH_CLIENTS_PERMISSIONS,
+  ...SOFTWARE_UPDATE_PERMISSIONS,
 });

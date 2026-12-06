@@ -42,6 +42,7 @@
     "src/nodes/testing/index.ts",
     "src/alerts/index.ts",
     "src/alerts/testing/index.ts",
+    "src/software-update/index.ts",
     "src/android-app/index.ts",
     "src/android-app/testing/index.ts",
     "src/webhooks/index.ts",

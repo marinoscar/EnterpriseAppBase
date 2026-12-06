@@ -43,6 +43,7 @@ import {
 } from '../../app-registrations/notifications';
 import { AUTH_NOTIFICATIONS } from '../../identity-extensions/notifications/auth.notifications';
 import { DB_BACKUP_NOTIFICATIONS } from '../db-backup/db-backup.notifications';
+import { SOFTWARE_UPDATE_NOTIFICATIONS } from '@marinoscar/platform-api/software-update';
 import {
   configureEmailRendering,
   registerEmailTemplates,
@@ -116,6 +117,8 @@ registerNotifications(ALERTS_NOTIFICATIONS);
 // The webhooks slice's `webhooks.endpoint_disabled` (#1046): sent to the owner of
 // a switched-off endpoint, by email and in the bell.
 registerNotifications(WEBHOOKS_NOTIFICATIONS);
+// The software-update slice's two browser events (#1232), appended after the others.
+registerNotifications(SOFTWARE_UPDATE_NOTIFICATIONS);
 
 // 6. App notifications, last.
 registerNotifications(APP_NOTIFICATIONS);

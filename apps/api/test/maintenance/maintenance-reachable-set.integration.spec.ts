@@ -64,6 +64,16 @@ const EXPECTED_REACHABLE = [
   'GET /api/admin/maintenance',
   'PUT /api/admin/maintenance',
 
+  // Software update (#1232): the update replaces the API container, so the
+  // status, form, runs and events are read-only reads an operator needs while a
+  // window is open, and cancel is how a run is stopped from inside one.
+  'GET /api/admin/software-update',
+  'GET /api/admin/software-update/form',
+  'GET /api/admin/software-update/runs',
+  'GET /api/admin/software-update/runs/{id}',
+  'GET /api/admin/software-update/runs/{id}/events',
+  'POST /api/admin/software-update/runs/{id}/cancel',
+
   // Signing in, staying signed in, signing out, and the identity lookup the
   // maintenance page needs to know whether the viewer is an admin.
   'GET /api/auth/google',

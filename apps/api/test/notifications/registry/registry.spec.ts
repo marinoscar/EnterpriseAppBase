@@ -2,6 +2,10 @@ import { groupInvitationBrowserTemplate, sharedWithYouBrowserTemplate } from '@m
 import { exportFailedBrowserTemplate, exportReadyBrowserTemplate } from '@marinoscar/platform-api/exports';
 import { alertBrowserTemplate } from '@marinoscar/platform-api/alerts';
 import { webhookEndpointDisabledBrowserTemplate } from '@marinoscar/platform-api/webhooks';
+import {
+  softwareUpdateFailedBrowserTemplate,
+  softwareUpdateSucceededBrowserTemplate,
+} from '@marinoscar/platform-api/software-update';
 import { RegistryError, withTemporaryEntries } from '@marinoscar/platform-api/core';
 import { NOTIFICATION_MAX_EVENT_KEY_LENGTH } from '../../../src/common/schemas/user-settings-namespaces.schema';
 import {
@@ -76,6 +80,9 @@ const PLATFORM_EVENT_KEYS = [
   'alerts.alert_fired',
   'alerts.alert_resolved',
   'webhooks.endpoint_disabled',
+  // The software-update slice (#1232).
+  'software_update.succeeded',
+  'software_update.failed',
   // The reference app's own webhook example (PP-14.10), registered from
   // `app-registrations/notifications.ts`.
   'example.webhook_test',
@@ -192,6 +199,8 @@ describe('notification registries (#678)', () => {
         'alerts.alert_fired': alertBrowserTemplate,
         'alerts.alert_resolved': alertBrowserTemplate,
         'webhooks.endpoint_disabled': webhookEndpointDisabledBrowserTemplate,
+        'software_update.succeeded': softwareUpdateSucceededBrowserTemplate,
+        'software_update.failed': softwareUpdateFailedBrowserTemplate,
       });
     });
 

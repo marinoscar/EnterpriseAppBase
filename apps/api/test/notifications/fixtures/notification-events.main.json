@@ -62,7 +62,7 @@
   {
     "key": "admin.broadcast_critical",
     "label": "Important announcements",
-    "description": "Messages an administrator has marked as important — service interruptions, security notices and anything else everyone needs to see. These cannot be turned off.",
+    "description": "Messages an administrator has marked as important \u2014 service interruptions, security notices and anything else everyone needs to see. These cannot be turned off.",
     "channels": [
       "email",
       "browser",
@@ -259,6 +259,32 @@
     ],
     "declaredChannels": [
       "email",
+      "browser"
+    ],
+    "defaultEnabled": true,
+    "mandatory": false
+  },
+  {
+    "key": "software_update.succeeded",
+    "label": "Software update succeeded",
+    "description": "Sent to the administrator who started a software update when it finishes successfully.",
+    "channels": [
+      "browser"
+    ],
+    "declaredChannels": [
+      "browser"
+    ],
+    "defaultEnabled": true,
+    "mandatory": false
+  },
+  {
+    "key": "software_update.failed",
+    "label": "Software update failed",
+    "description": "Sent to the administrator who started a software update when it fails, is cancelled or loses its runner.",
+    "channels": [
+      "browser"
+    ],
+    "declaredChannels": [
       "browser"
     ],
     "defaultEnabled": true,

@@ -134,6 +134,8 @@ const MIGRATIONS_AT_288 = [
   '20261108112214_add_storage_migrations',
   // PP-15.2 (#1180): the OAuth server tables (the four operational events still need nothing).
   '20261117220229_add_oauth_server',
+  // Software update (#1228): the software_update_runs table (the four operational events still need nothing).
+  '20261206224732_add_software_update_runs',
 ];
 
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'prisma', 'migrations');
