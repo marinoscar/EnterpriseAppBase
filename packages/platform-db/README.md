@@ -184,6 +184,7 @@ The migration tooling adds no row to the catalog. How an app extends the migrati
 | `notifications.prisma` | `Notification`, `NotificationDelivery`, `PushSubscription`, `NotificationBroadcast` |
 | `jobs.prisma` | `Job` (`@extensible`), `JobStatsRollup`, `WorkerNode`, `NodeCredential`, `JobNodeSecret` |
 | `db-backup.prisma` | `DatabaseBackupRun` |
+| `software-update.prisma` | `SoftwareUpdateRun` (#1231: a deployment software update run; system table, no row-level security; at most one active run through the raw-SQL index `software_update_runs_active_uniq_idx`) |
 | `ai.prisma` | `AiModel`, `UserAiKey`, `AiRun`, `AiUsageEvent` |
 | `sharing.prisma` | `Group` (`@extensible`), `GroupMember`, `GroupInvite` |
 | `webhooks.prisma` | `WebhookEndpoint`, `WebhookDelivery` (#1046: outbound webhook destinations and delivery attempts; nullable `org_id` under forced row-level security, NULL only for system scope; no secret column, the signing secret is in `credentials`) |

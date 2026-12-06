@@ -46,6 +46,7 @@ describe('model ownership vs prisma/schema/', () => {
     'UserRole',
     'AllowedEmail',
     'DatabaseBackupRun',
+    'SoftwareUpdateRun',
     'WorkerNode',
     'NodeCredential',
     'WorkerNodeEvent',

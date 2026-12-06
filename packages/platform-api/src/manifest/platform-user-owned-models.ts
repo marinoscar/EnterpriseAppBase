@@ -197,6 +197,13 @@ const BASE_USER_OWNED_MODELS: readonly UserOwnedModelDef[] = [
     rationale: 'A deployment backup; it records who started it and who restored it.',
   },
   {
+    model: 'SoftwareUpdateRun',
+    actorFields: ['requestedById'],
+    purge: 'detach',
+    export: 'exclude',
+    rationale: 'A deployment software update run; it records who requested it and outlives that account (onDelete SetNull).',
+  },
+  {
     model: 'Organization',
     actorFields: ['createdById'],
     purge: 'detach',

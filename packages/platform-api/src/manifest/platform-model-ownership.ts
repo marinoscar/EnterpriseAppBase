@@ -114,6 +114,7 @@ const BASE_MODEL_OWNERSHIP: readonly ModelOwnershipDef[] = [
   { model: 'UserRole', kind: 'system', rationale: "A user's system role assignment; operates the deployment, not an organisation." },
   { model: 'AllowedEmail', kind: 'system', rationale: 'The deployment-wide sign-in allowlist.' },
   { model: 'DatabaseBackupRun', kind: 'system', rationale: 'A deployment-wide database backup or restore record.' },
+  { model: 'SoftwareUpdateRun', kind: 'system', rationale: 'A deployment-wide software update run. No row-level security, like jobs: at most one is active, enforced by a raw-SQL partial unique index.' },
   { model: 'WorkerNode', kind: 'system', rationale: 'A deployment-wide worker node.' },
   { model: 'NodeCredential', kind: 'system', rationale: 'A deployment-wide worker-node credential.' },
   { model: 'WorkerNodeEvent', kind: 'system', rationale: 'An event a deployment-wide worker node reported about itself; cascades with the node.' },

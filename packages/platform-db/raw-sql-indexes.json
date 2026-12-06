@@ -125,6 +125,15 @@
       "reason": "At most one ACTIVE (not revoked) OAuth grant per user, client and resource: a partial unique index Prisma cannot express. Consent upserts the active grant and treats a unique violation as 'already granted'; a revoked grant frees the slot for a new consent.",
       "doc": "docs/specs/oauth-server.md",
       "createdIn": "0043_add_oauth_server"
+    },
+    {
+      "name": "software_update_runs_active_uniq_idx",
+      "table": "software_update_runs",
+      "unique": true,
+      "definition": "CREATE UNIQUE INDEX software_update_runs_active_uniq_idx ON public.software_update_runs USING btree ((true)) WHERE (status = ANY (ARRAY['queued'::text, 'backing_up'::text, 'handed_off'::text, 'running'::text]))",
+      "reason": "At most one active (queued, backing_up, handed_off or running) software update run at a time: a constant-expression partial unique index Prisma cannot express. Starting an update treats a unique violation as 'an update is already active'.",
+      "doc": "docs/specs/platform-packages.md",
+      "createdIn": "0044_add_software_update_runs"
     }
   ]
 }
