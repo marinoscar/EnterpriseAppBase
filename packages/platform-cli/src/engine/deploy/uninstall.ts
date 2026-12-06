@@ -46,6 +46,8 @@ import {
   type ProxyMode,
   type ProxyTarget,
 } from './proxy.js';
+import { readRunnerInfo, runnerUnitName, SYSTEMD_UNIT_DIR, uninstallRunner } from './runner/install.js';
+import { spoolPaths } from './runner/spool.js';
 import { readState, deployStatePath } from './state.js';
 
 export interface UninstallOptions {
@@ -67,6 +69,8 @@ export interface UninstallOptions {
   dryRun?: boolean | undefined;
   runCommand?: typeof defaultRunCommand | undefined;
   hooks?: DeployHooks | undefined;
+  /** Test seams for the update runner's systemd units (see `deploy runner install`). */
+  runner?: { unitDir?: string | undefined; isRoot?: boolean | undefined } | undefined;
 }
 
 export interface UninstallPlan {
@@ -89,6 +93,8 @@ export interface UninstallPlan {
   proxyMode?: ProxyMode | undefined;
   proxyContainer?: string | undefined;
   databaseName?: string | undefined;
+  /** The host update runner's unit name, present only when it is installed for this deployment. */
+  runnerUnit?: string | undefined;
   /** Paths this run will delete. */
   removes: string[];
   /** Paths and resources it will not, and why. */
@@ -139,6 +145,13 @@ export function planUninstall(options: UninstallOptions): UninstallPlan {
     envPath ?? join(deployRoot, '.env'),
     deployStatePath(deployRoot),
   ];
+
+  // The runner's units belong to THIS deployment (named after its compose
+  // project), so unlike the shared items below they are removed, not kept.
+  const runnerUnit = installedRunnerUnit(options);
+  if (runnerUnit !== undefined) {
+    removes.push(`systemd units ${runnerUnit}.path and ${runnerUnit}.service (update runner)`);
+  }
 
   const keeps: { what: string; because: string }[] = [
     {
@@ -192,9 +205,21 @@ export function planUninstall(options: UninstallOptions): UninstallPlan {
     ...(state?.proxyMode === undefined ? {} : { proxyMode: state.proxyMode }),
     ...(state?.proxyContainer === undefined ? {} : { proxyContainer: state.proxyContainer }),
     ...(env.get('POSTGRES_DB') === undefined ? {} : { databaseName: env.get('POSTGRES_DB') }),
+    ...(runnerUnit === undefined ? {} : { runnerUnit }),
     removes,
     keeps,
   };
+}
+
+/** The runner's unit name when `runner.json` or a unit file says it is installed here. */
+function installedRunnerUnit(options: UninstallOptions): string | undefined {
+  const unitDir = options.runner?.unitDir ?? SYSTEMD_UNIT_DIR;
+  const recorded = readRunnerInfo(spoolPaths(options.deployRoot).runnerInfo);
+  const unitName = recorded?.unitName ?? runnerUnitName(options.deployRoot);
+  const hasUnits = [`${unitName}.path`, `${unitName}.service`].some((file) =>
+    existsSync(join(unitDir, file)),
+  );
+  return recorded !== undefined || hasUnits ? unitName : undefined;
 }
 
 /**
@@ -377,6 +402,25 @@ export async function runUninstall(options: UninstallOptions): Promise<Uninstall
       `Dropped database ${name}: ${drop.detail} (terminated ${String(drop.terminated)} session(s))`,
     );
     database = { name, terminated: drop.terminated, detail: drop.detail };
+  }
+
+  // Must run BEFORE update-spool is deleted: runner.json lives there. Never
+  // fatal: a host without systemd or root only gets a warning.
+  if (plan.runnerUnit !== undefined) {
+    try {
+      await uninstallRunner({
+        deployRoot: options.deployRoot,
+        runCommand,
+        ...(options.runner?.unitDir === undefined ? {} : { unitDir: options.runner.unitDir }),
+        ...(options.runner?.isRoot === undefined ? {} : { isRoot: options.runner.isRoot }),
+      });
+      journal.line(`Removed update runner units ${plan.runnerUnit}`);
+    } catch (error) {
+      warnings.push(
+        `Could not remove the update runner units ${plan.runnerUnit} (systemctl missing or not root?): ${(error as Error).message}. ` +
+          `Remove them by hand: systemctl disable --now ${plan.runnerUnit}.path && rm /etc/systemd/system/${plan.runnerUnit}.{path,service}`,
+      );
+    }
   }
 
   if (plan.domain !== undefined && options.proxyRoot !== undefined) {
