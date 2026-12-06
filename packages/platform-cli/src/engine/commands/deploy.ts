@@ -26,6 +26,7 @@ import {
 } from '../deploy/health.js';
 import { resolveRepoUrl } from '../deploy/repo.js';
 import { readState } from '../deploy/state.js';
+import { runRunnerInstall, runRunnerProcess, runRunnerStatus, runRunnerUninstall } from '../deploy/runner/index.js';
 import { readAbout, renderAbout } from '../deploy/about.js';
 import { readAnswersFile } from '../deploy/answers-file.js';
 import { isDeployment, resolveEnvPath } from '../deploy/deployment-evidence.js';
@@ -560,6 +561,51 @@ export function registerDeployCommand(
     .action(async (options: UninstallCommandOptions) => {
       await runUninstallCommand(options, ctx);
     });
+
+  // The host runner behind the admin UI's "Software update" (epic #1228).
+  const runner = deploy
+    .command('runner')
+    .description('The host runner that applies updates requested from the admin UI');
+  const withDeployment = (command: Command): Command =>
+    command
+      .option('--root <path>', 'Deployment directory (rank 1: an explicit path)')
+      .option(
+        '--apps-root <path>',
+        'Directory holding the deployments (rank 3 walks up inside it)',
+        DEFAULT_APPS_ROOT,
+      )
+      .option('--name <app>', 'Which deployment to act on, by name');
+  const runnerSeams = (): { runCommand?: typeof runCommand } => (ctx?.runCommand === undefined ? {} : { runCommand: ctx.runCommand });
+  const streams = (): { stdout: { write(chunk: string): unknown }; stderr: { write(chunk: string): unknown } } => ({
+    stdout: ctx?.stdout ?? process.stdout,
+    stderr: ctx?.stderr ?? process.stderr,
+  });
+
+  withDeployment(runner.command('install').description('Install the systemd units that run requested updates (needs root)')).action(
+    async (options: LayoutOptions) => {
+      await runRunnerInstall({ deployRoot: resolveApp(options).deployRoot, ...runnerSeams() }, streams());
+    },
+  );
+  withDeployment(runner.command('uninstall').description('Remove the update runner units (needs root)')).action(
+    async (options: LayoutOptions) => {
+      await runRunnerUninstall({ deployRoot: resolveApp(options).deployRoot, ...runnerSeams() }, streams());
+    },
+  );
+  withDeployment(runner.command('status').description('Show the update runner and its latest runs'))
+    .option('--json', 'Print a machine-readable report on stdout')
+    .action(async (options: LayoutOptions & { json?: boolean }) => {
+      await runRunnerStatus(
+        { deployRoot: resolveApp(options).deployRoot, json: options.json === true, ...runnerSeams() },
+        streams(),
+      );
+    });
+  withDeployment(
+    runner
+      .command('process')
+      .description('Handle the requests waiting in the update spool (started by the systemd path unit)'),
+  ).action(async (options: LayoutOptions) => {
+    await runRunnerProcess({ deployRoot: resolveApp(options).deployRoot, ...runnerSeams() }, streams());
+  });
 
   return deploy;
 }

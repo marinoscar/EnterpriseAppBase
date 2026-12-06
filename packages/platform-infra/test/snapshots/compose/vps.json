@@ -59,7 +59,9 @@
         "POSTGRES_SSL": "false",
         "POSTGRES_USER": "app",
         "STACK_AGENT_TOKEN": "snapshot-token",
-        "STACK_AGENT_URL": "http://stack-agent:8090"
+        "STACK_AGENT_URL": "http://stack-agent:8090",
+        "UPDATE_RUNNER_SECRET": "",
+        "UPDATE_SPOOL_DIR": "/app/update-spool"
       },
       "logging": {
         "driver": "json-file",
@@ -85,6 +87,12 @@
           "read_only": true,
           "source": "/srv/snapshot/deploy-info",
           "target": "/app/deploy-info",
+          "type": "bind"
+        },
+        {
+          "bind": {},
+          "source": "/srv/snapshot/update-spool",
+          "target": "/app/update-spool",
           "type": "bind"
         }
       ]

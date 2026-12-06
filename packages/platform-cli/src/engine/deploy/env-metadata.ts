@@ -257,6 +257,14 @@ export const ENV_METADATA: Readonly<Record<string, EnvVarMetadata>> = {
     autoGenerate: true,
   },
 
+  // The HMAC key between the API (signs software-update requests) and the host
+  // runner (verifies them). No group: part of every VPS deployment.
+  UPDATE_RUNNER_SECRET: {
+    secret: true,
+    generate: 'hex-32',
+    autoGenerate: true,
+  },
+
   // --- Email (SES) ---------------------------------------------------------
   // THERE IS NO `storage` GROUP ANY MORE (issue #377, epic #372). Which bucket,
   // which region, which endpoint, which provider and which key are application

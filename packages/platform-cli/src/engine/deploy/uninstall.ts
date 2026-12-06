@@ -135,6 +135,7 @@ export function planUninstall(options: UninstallOptions): UninstallPlan {
     join(deployRoot, 'repo'),
     join(deployRoot, 'logs'),
     join(deployRoot, 'deploy-info'),
+    join(deployRoot, 'update-spool'),
     envPath ?? join(deployRoot, '.env'),
     deployStatePath(deployRoot),
   ];
@@ -416,6 +417,7 @@ export async function runUninstall(options: UninstallOptions): Promise<Uninstall
     join(options.deployRoot, 'repo'),
     join(options.deployRoot, 'logs'),
     join(options.deployRoot, 'deploy-info'),
+    join(options.deployRoot, 'update-spool'),
     envPath ?? join(options.deployRoot, '.env'),
     deployStatePath(options.deployRoot),
   ]) {
