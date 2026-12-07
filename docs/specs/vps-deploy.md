@@ -50,6 +50,7 @@ the admin About page reads.
 | `about` | Prints `deploy-info/info.json` from disk (never asks the API) |
 | `certs` | Inspects or renews the certificate (`--renew`, `--force`, `--staging`) |
 | `uninstall` | Removes a deployment, after a read-only inventory (`--dry-run` shows it) |
+| `runner install\|uninstall\|status\|process` | The host runner behind the admin UI's software update ([software-update.md](software-update.md)) |
 
 Flags per subcommand are in [apps/cli/README.md](../../apps/cli/README.md#deploying-to-a-server).
 Every subcommand keeps the CLI's two rules: human output on stderr, `--json`
@@ -66,6 +67,7 @@ on stdout only, and failure is a non-zero exit.
   .env                            # preferred by readers when present
   .appctl-deploy.json             # deploy state (0600, atomic write)
   deploy-info/info.json           # the document the API reads
+  update-spool/                   # signed update requests and run progress (software-update.md)
   logs/<run>.log, <run>.jsonl     # run journal
 ```
 
@@ -151,6 +153,9 @@ step that can touch a container), `ensure-database`, `version`,
   installs.
 - There is no automatic rollback. The previous SHA is recorded
   (`previousSha`) for a manual `git checkout` and re-run.
+- The same pipeline runs when an administrator updates from the admin UI or
+  the API: the host runner calls `runUpdate` non-interactively with the eight
+  form options ([software-update.md](software-update.md)).
 
 ### Environment wizard
 
@@ -553,7 +558,8 @@ What the page shows, and how to re-point the mount, is in
 ### Removing a deployment
 
 `uninstall` builds a read-only inventory first (`planUninstall`), then removes
-the stack (`down -v`), its vhost, and `repo/`, `logs/`, `deploy-info/`,
+the stack (`down -v`), its vhost, the update runner's systemd units (when
+installed), and `repo/`, `logs/`, `deploy-info/`, `update-spool/`,
 `.env` and the state file. It never touches shared
 infrastructure: the Docker network, the proxy container, the TLS certificate,
 or the renewal cron entry.
@@ -613,6 +619,7 @@ Everything else comes from `infra/compose/.env.example`; see the wizard above.
   `!override` tag replaces the inherited list; a plain `ports:` would merge and
   keep `0.0.0.0:3535`.
 - The read-only `deploy-info` bind mount and `DEPLOY_INFO_PATH` on `api`.
+- The read-write `update-spool` bind mount at `/app/update-spool` and `UPDATE_SPOOL_DIR` and `UPDATE_RUNNER_SECRET` on `api`: the one writable host mount, through which the admin UI hands a signed update request to the host runner ([software-update.md](software-update.md)).
 - `json-file` log rotation (10 MB × 3) on `nginx`, `api` and `web`.
 
 When the `observability` group is recorded for the deployment,

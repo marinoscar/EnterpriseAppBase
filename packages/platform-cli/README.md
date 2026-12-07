@@ -187,6 +187,7 @@ A worker relays each job's phase spans to the API through the [telemetry](src/te
 - **Token storage.** `login` stores the token in `~/.<name>/config.json`, created with mode `0600` in a `0700` directory; `config` prints only a masked hint. The env variables `<NAME>_SERVER_URL` and `<NAME>_TOKEN` override the file per field.
 - **The node credential rule (CLAUDE.md queue rule 3).** A job-scoped credential comes from `api.jobSecret(...)`, lives in memory for the job, and is never written to the config file or the state directory, never logged and never put in argv. `checkExecutorCredentialHygiene` (`/testing`) is the check, and the `cli` conformance suite runs it over every executor the worker would run, the app's included.
 - **Fixed live-server literals.** `.appctl-deploy.json` and `# Managed by appctl deploy` are not derived from the identity: a renamed CLI must still read the state file and recognise the vhosts an earlier deploy wrote. Do not change them.
+- **The update runner.** `deploy runner install | uninstall | status | process` is the host side of the software-update slice (`src/engine/deploy/runner/`): `install` (root) writes a systemd `.path` unit watching `<deployRoot>/update-spool/requests/*.json` and the oneshot `.service` it starts; `process` verifies each signed request (HMAC-SHA256 under `UPDATE_RUNNER_SECRET` read from the deployment's `.env`, strict schema, 15-minute window, no replay) and calls `runUpdate` in-process with hooks that write `status.json` and `events.jsonl` into the spool. Only the eight boolean options of `@marinoscar/platform-contract/software-update` cross the spool. The app's registered deploy steps run in a requested update. Design and protocol: [software-update spec](../../docs/specs/software-update.md); operators: [runbook](../../docs/runbooks/software-update.md).
 - Deploy steps report through `DeployHooks` only; an app step's command output reaches the hooks redacted by the run's journal.
 
 ## Conformance suite
@@ -224,6 +225,7 @@ A worker relays each job's phase spans to the API through the [telemetry](src/te
 - [Platform packages spec: worked examples, CLI](../../docs/specs/platform-packages.md#cli)
 - [Package documentation standard and checks](../../docs/PACKAGES.md)
 - [Reference CLI README: Extending the CLI from an app](../../apps/cli/README.md#extending-the-cli-from-an-app)
+- [Software update spec](../../docs/specs/software-update.md) (the `deploy runner` commands) and [runbook](../../docs/runbooks/software-update.md)
 - [VPS deploy spec](../../docs/specs/vps-deploy.md) and [worker nodes spec](../../docs/specs/worker-nodes.md)
 - TypeDoc API reference: `npm run docs:packages`, then `packages/platform-cli/docs-api/index.html`
 - Slice READMEs: [core](src/core/README.md), [commands](src/commands/README.md), [tui](src/tui/README.md), [deploy](src/deploy/README.md), [node](src/node/README.md), [api-client](src/api-client/README.md), [telemetry](src/telemetry/README.md), [testing](src/testing/README.md)

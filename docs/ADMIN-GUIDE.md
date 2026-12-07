@@ -33,6 +33,7 @@ Developers extending the platform start at [README.md](README.md) instead.
 | Operations | Broadcasts | `/admin/settings/broadcasts` | `broadcasts:read` or `org_broadcasts:read` |
 | Operations | About | `/admin/settings/about` | `system_settings:read` |
 | Operations | Webhooks | `/admin/settings/webhooks` | `system_webhooks:read` |
+| Operations | Software update | `/admin/settings/software-update` | `software_update:read` |
 | AI | AI | `/admin/settings/ai` | `ai_config:read` |
 | AI | AI Models, AI Usage | `/admin/settings/ai/models`, `/admin/settings/ai/usage` | `ai_config:read`, hidden while AI is off |
 | AI | Organization AI keys | `/admin/settings/ai/organization-keys` | `org_ai_config:read`, hidden while AI is off |
@@ -251,6 +252,21 @@ Backups stream into object storage (or the backup target your developers bound),
 Restore needs a restart policy on the API container and a single API replica. With `DEPLOYMENT_MODE=saas` there is no in-app restore; use the database provider's point-in-time recovery.
 
 Procedures: [runbooks/database-restore.md](runbooks/database-restore.md), [runbooks/postgres-client-version.md](runbooks/postgres-client-version.md). Design: [specs/database-backup.md](specs/database-backup.md), [specs/database-restore.md](specs/database-restore.md).
+
+## Software update
+
+- **Where:** Software update, `/admin/settings/software-update` (Operations).
+- **Who:** the `admin` role. `software_update:read` to view the version, the history and a run's progress; `software_update:write` to check for updates, start an update and cancel one.
+
+You update the deployed application from the browser. Someone with a shell on the server installs the update runner once ([runbooks/software-update.md](runbooks/software-update.md)); until then the page shows the install command and **Update** is disabled.
+
+1. Open the page. It shows the deployed version, commit and ref, and whether the runner is **Installed**.
+2. Press **Check for updates** to see how many commits you are behind, the latest tags and the suggested next version.
+3. Press **Update**. Choose the version (empty follows the deployment's branch; set the app version or tick **Don't bump the version**), then the options (the same toggles as the terminal; database role and credential flags are terminal-only) and whether to **Back up the database first** (on when a backup can be taken). Type `UPDATE` to confirm.
+4. Watch the steps and the live log. The application restarts partway through; the page shows "restarting" and reconnects. **Cancel** stops the run.
+5. A browser notification arrives when the run ends. The result card shows from and to, the duration and the journal path. After a failure, **Roll back** opens the form with the previous revision filled in.
+
+Only one update can run at a time. An update replaces the running application, so choose a quiet moment or tick the maintenance-page option. An admin personal access token can do the same through the API: [API.md](API.md#driving-a-software-update-from-an-agent). Design: [specs/software-update.md](specs/software-update.md).
 
 ## Jobs and Worker Nodes
 

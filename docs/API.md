@@ -384,12 +384,138 @@ While a maintenance window is open, routes answer `503` with
 Routes marked `@AllowDuringMaintenance()` stay reachable: `/api/auth/*`,
 `GET /api/auth/device/activate`, `POST /api/auth/device/authorize`,
 `/api/admin/maintenance` (so an admin can close the window), `/api/health/*`,
-`/api/admin/about` and the development-only `/api/auth/test/*`.
+`/api/admin/about`, the reads and the cancel of `/api/admin/software-update`
+(see [Driving a software update](#driving-a-software-update-from-an-agent))
+and the development-only `/api/auth/test/*`.
 
 When the window allows admins, a request with an Admin session JWT passes. A
 `pat_` or `nod_` token never does. `/api/docs` and `/api/openapi.json` are
 outside the Nest router and stay readable. See
 [Maintenance Mode](specs/maintenance-mode.md).
+
+## Driving a software update from an agent
+
+An administrator's personal access token (`pat_...`, [Authentication](#authentication)) can check for a newer release, start an update and follow it, with the same routes as the admin page. The API only records the run and hands a signed request to the host runner; the update itself runs on the server and recreates the API container partway through. Design: [software-update](specs/software-update.md); setup (the runner must be installed once): [runbook](runbooks/software-update.md).
+
+**Requirements.** The token's owner has the `admin` role. `software_update:read` covers every `GET`; `software_update:write` covers `POST`. A non-admin gets `403`.
+
+All routes are under `/api/admin/software-update`. Every answer is enveloped (`{ "data": ... }`).
+
+| Method and path | Answers |
+|---|---|
+| `GET /` | Status: `runner.installed`, `deployed`, `lastCheck`, `activeRun`, `backup.available`, `configured` |
+| `GET /form` | Defaults, the eight allowed `options` and the ordered `steps` |
+| `POST /check` | `202 { runId }`; read the result as `lastCheck` of `GET /` |
+| `POST /runs` | `202 { run, links: { self, events } }` |
+| `GET /runs?page=&pageSize=` | Runs, newest first |
+| `GET /runs/:id` | One run, reconciled with the host first |
+| `GET /runs/:id/events?after=&limit=` | `{ events, nextAfter, done }`; pass `nextAfter` back as `after` (`limit` 1 to 500, default 100) |
+| `POST /runs/:id/cancel` | `200` with the run |
+
+**Start body** (`POST /runs`, strict: an unknown key is `400`):
+
+```json
+{ "confirmation": "UPDATE", "ref": "v1.4.0", "appVersion": "1.4.0", "noVersionBump": false,
+  "options": { "force": false, "noCache": false, "skipSeed": false, "skipProxy": false,
+               "maintenance": false, "createDatabase": false, "skipRenewal": false, "skipOAuthCheck": false },
+  "backupFirst": true }
+```
+
+`confirmation` must be exactly `UPDATE`. `ref` is a branch, tag or commit (empty: the tracked ref). `appVersion` and `noVersionBump` are mutually exclusive. Every option is optional and off by default. `backupFirst` defaults to `true`: on a deployment that cannot take a backup (`GET /` shows `backup.available: false`) send `false`, or the run fails with `BACKUP_UNAVAILABLE`.
+
+**Codes.** Errors use the [standard body](#errors); branch on `code`.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| `202` | | Accepted (`POST /check`, `POST /runs`) |
+| `400` | `BAD_REQUEST` | Wrong confirmation, unsafe ref, bad version, both `appVersion` and `noVersionBump`, unknown key (`details.issues`) |
+| `404` | `SOFTWARE_UPDATE_RUN_NOT_FOUND` | No such run (`GET /runs/:id`, `/events`, `/cancel`) |
+| `409` | `SOFTWARE_UPDATE_ACTIVE` | An update is already queued or running (`details.activeRunId`) |
+| `409` | `NOT_CONFIGURED` | The API has no spool mount or runner secret |
+| `409` | `RUNNER_NOT_INSTALLED` | The host runner is not installed |
+| `409` | `SOFTWARE_UPDATE_RUN_FINISHED` | Cancel on a finished run |
+| `503` | `ERROR` | `details.reason` `MAINTENANCE_MODE` on `POST /check` or `POST /runs` while a window is open |
+
+**A run** has `status` `queued`, `backing_up`, `handed_off`, `running` (active) or `succeeded`, `failed`, `cancelled`, `lost` (final). A final run that did not succeed carries `lastError: { code, message }`, `journalPath` and, when the previous revision is known, `rollback: { ref, force: true }`: start a new run with that `ref` and `options.force` to go back. The error codes are listed in the [spec](specs/software-update.md#26-the-run-state-machine).
+
+**Copy-paste loop.** It starts an update, then every 5 seconds reads the run and prints new log lines. It tolerates connection errors, `502`, `503` and `504` for up to 5 minutes (the API container restarts during an update). It exits `0` on `succeeded`, `1` on `failed`, `cancelled` or `lost` (printing the error, the rollback ref and the journal path), `2` when the start is refused and `3` when the server stays unreachable. Requires `curl` and `jq`.
+
+```bash
+#!/usr/bin/env bash
+# Usage: BASE=https://app.example.test TOKEN=pat_xxx ./update.sh [ref]
+# Env:   BACKUP_FIRST=true|false (default true), GIVE_UP_AFTER=300 (seconds)
+set -uo pipefail
+: "${BASE:?set BASE}" "${TOKEN:?set TOKEN}"
+API="$BASE/api/admin/software-update"
+GIVE_UP_AFTER="${GIVE_UP_AFTER:-300}"
+
+# req METHOD PATH [JSON]  ->  CODE (000 = no answer) and BODY
+req() {
+  local args=(-sS --max-time 20 -w $'\n%{http_code}' -X "$1"
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')
+  [ -n "${3:-}" ] && args+=(-d "$3")
+  local out
+  out=$(curl "${args[@]}" "$API$2" 2>/dev/null) || { CODE=000; BODY=''; return; }
+  CODE=${out##*$'\n'}
+  BODY=${out%$'\n'*}
+}
+
+# Start the run.
+body=$(jq -n --arg ref "${1:-}" --argjson backup "${BACKUP_FIRST:-true}" \
+  '{confirmation: "UPDATE", backupFirst: $backup} + (if $ref != "" then {ref: $ref} else {} end)')
+req POST /runs "$body"
+if [ "$CODE" != 202 ]; then
+  echo "update refused (HTTP $CODE): $BODY" >&2
+  exit 2
+fi
+run=$(jq -r '.data.run.id' <<<"$BODY")
+echo "started run $run"
+
+after=0
+down_since=''
+while true; do
+  sleep 5
+
+  req GET "/runs/$run"
+  case $CODE in
+    200) down_since='' ;;
+    000|502|503|504) # the api container is being recreated: keep trying
+      : "${down_since:=$SECONDS}"
+      if (( SECONDS - down_since > GIVE_UP_AFTER )); then
+        echo "server unreachable for ${GIVE_UP_AFTER}s, giving up (run $run)" >&2
+        exit 3
+      fi
+      echo "(server restarting: HTTP $CODE)" >&2
+      continue ;;
+    *) echo "unexpected HTTP $CODE: $BODY" >&2; exit 3 ;;
+  esac
+  run_json=$BODY
+
+  # Print the log lines we have not seen. The status is read first, so a
+  # final status is never ahead of the events printed after it.
+  while true; do
+    req GET "/runs/$run/events?after=$after&limit=500"
+    [ "$CODE" = 200 ] || break
+    jq -r '.data.events[] |
+      "\(.ts) \(.type) \(.stepId // "-") \(.outcome // "") \(.message // .title // .state // "")"' <<<"$BODY"
+    after=$(jq -r '.data.nextAfter' <<<"$BODY")
+    [ "$(jq '.data.events | length' <<<"$BODY")" -lt 500 ] && break
+  done
+
+  case $(jq -r '.data.status' <<<"$run_json") in
+    succeeded)
+      jq -r '.data | "succeeded: \(.fromVersion // "?") -> \(.toVersion // "?") (changed: \(.changed))"' <<<"$run_json"
+      exit 0 ;;
+    failed|cancelled|lost)
+      jq -r '.data | "\(.status): \(.lastError.code // "-"): \(.lastError.message // "")"' <<<"$run_json" >&2
+      jq -r '.data.rollback // empty | "roll back with ref \(.ref) and options.force=true"' <<<"$run_json" >&2
+      jq -r '.data.journalPath // empty | "journal: \(.)"' <<<"$run_json" >&2
+      exit 1 ;;
+  esac
+done
+```
+
+**During maintenance mode.** The `GET` routes and `POST /runs/:id/cancel` stay reachable for a `pat_` token while a maintenance window is open, so a client can follow an update that opened one. `POST /check` and `POST /runs` do not: they answer the maintenance `503` ([Maintenance Mode](#maintenance-mode)).
 
 ## Security Headers
 
@@ -453,6 +579,7 @@ Every group below is under `/api`. Exact routes are in `/api/docs`.
 | `admin/maintenance` | Open or close the maintenance window | `system_settings:*` | [maintenance-mode](specs/maintenance-mode.md) |
 | `admin/db-backup` | Database backup, restore and rollback | `db_backup:read/write/restore` | [database-backup](specs/database-backup.md) |
 | `admin/about` | Deployed version and deploy history | `system_settings:read` | [vps-deploy](specs/vps-deploy.md) |
+| `admin/software-update` | Check for a newer release, update the deployed application through the host runner, follow and cancel a run | `software_update:read/write` | [software-update](specs/software-update.md) |
 | `admin/doctor` | Read-only configuration and health checks for every capability; `support-bundle` downloads them with the versions and a telemetry summary as one redacted JSON file | `system_settings:read` | [doctor](specs/doctor.md) |
 | `ai` | AI config, BYOK keys, models, responses, streaming, embeddings | `ai:use` (`GET /api/ai/config`: any user) | [ai-platform](specs/ai-platform.md) |
 | `ai/images`, `ai/audio`, `ai/realtime` | Queued image/audio work, realtime sessions | `ai:use` | [ai-platform](specs/ai-platform.md) |

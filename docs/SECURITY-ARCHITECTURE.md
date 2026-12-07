@@ -45,6 +45,7 @@ contract lives in the generated OpenAPI document (`/api/docs`).
 17. [User-owned data and scoped access](#17-user-owned-data-and-scoped-access)
 18. [Tenant isolation (RLS)](#18-tenant-isolation-rls)
 19. [OAuth access tokens (`oat_`)](#19-oauth-access-tokens-oat_)
+20. [The update runner trust boundary](#20-the-update-runner-trust-boundary)
 
 ---
 
@@ -1952,3 +1953,15 @@ Other facts:
 - **Data.** Five user-owned tables (no row-level security, like `personal_access_tokens`): `oauth_clients`, `oauth_authorization_requests`, `oauth_grants`, `oauth_authorization_codes`, `oauth_tokens`. A user-data purge deletes the user's grants, codes, tokens and pending requests; the export lists grants without any hash, token or prefix. The `oauth.token.cleanup` job deletes expired rows (retention in [the spec](specs/oauth-server.md#222-housekeeping-jobs)).
 - **Audit and events.** `oauth:grant.create|update|revoke`, `oauth:consent.deny`, `oauth:token.reuse_detected`, `oauth:client.create|update|disable|enable|delete|rotate_secret|refused`, `oauth:settings.update`; events `identity.oauth.grant.created` and `.revoked` after commit.
 - **Threat model.** The table of threats and mitigations is [spec §2.23](specs/oauth-server.md#223-threat-model). Tested by `apps/api/test/identity/oauth/` and the `oauth-server` conformance suite.
+
+## 20. The update runner trust boundary
+
+The admin UI and an admin token can update the deployed application, which runs `deploy update` as root on the host. The API does not run it: it asks a host runner through a spool directory. The boundary is between the API container and that runner. Design and protocol: [specs/software-update.md](specs/software-update.md); operators: [runbooks/software-update.md](runbooks/software-update.md).
+
+- **The only writable host mount.** The API container writes `<deployRoot>/update-spool/requests/` (mode `1777`, because the container's user is not the CLI's). It reads everything else in the spool. The deploy-info mount stays read-only.
+- **The signature is the gate, not the file mode.** Every request is an HMAC-SHA256 over canonical JSON under `UPDATE_RUNNER_SECRET`. The secret lives only in the deployment's `.env` (and the API's environment); the spool never holds a copy, so a local user who can drop a file in `requests/` cannot sign one. The runner compares in constant time, enforces a strict schema, a 15-minute `issuedAt` window and single use of a run id, deletes every request it reads, and records a refusal (`INVALID_SIGNATURE`, `INVALID_REQUEST`, `EXPIRED`, `REPLAY`, `NO_SECRET`) without running anything.
+- **What a compromised API can do.** Start an update to any ref on the deployment's own git `origin`, with any of the eight boolean options (`--force`, `--no-cache`, `--skip-seed`, `--skip-proxy`, `--maintenance`, `--create-database`, `--skip-renewal`, `--skip-oauth-check`), or cancel one: what an administrator can already do. It cannot run an arbitrary command, choose a different remote, pass a flag outside the allowlist, change database roles or credentials (those flags are terminal-only), or read the secret from the spool.
+- **No shell.** Every git and Docker call of the runner is an argument vector. A ref is validated twice (the contract's `isValidUpdateRef` on both sides): no `..`, no leading `-`, no `@{`, no trailing `.lock`.
+- **No secrets back.** The runner redacts the deployment's secret values from every status, event, log line and error before writing it, and clips each to 2000 characters.
+- **Authorization.** Every route requires the `admin` role and `software_update:read` or `:write`; both permissions are system scope and never granted to an organization role. A `pat_` token carries them as its owner's permissions; an `oat_` token has no protected resource here and is refused.
+- **Audit.** `software_update:start`, `:cancel` and `:check` record the actor and the credential kind.

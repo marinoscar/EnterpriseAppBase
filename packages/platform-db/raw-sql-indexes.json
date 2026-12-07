@@ -132,7 +132,7 @@
       "unique": true,
       "definition": "CREATE UNIQUE INDEX software_update_runs_active_uniq_idx ON public.software_update_runs USING btree ((true)) WHERE (status = ANY (ARRAY['queued'::text, 'backing_up'::text, 'handed_off'::text, 'running'::text]))",
       "reason": "At most one active (queued, backing_up, handed_off or running) software update run at a time: a constant-expression partial unique index Prisma cannot express. Starting an update treats a unique violation as 'an update is already active'.",
-      "doc": "docs/specs/platform-packages.md",
+      "doc": "docs/specs/software-update.md",
       "createdIn": "0044_add_software_update_runs"
     }
   ]

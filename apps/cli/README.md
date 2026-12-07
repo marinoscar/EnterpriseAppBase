@@ -774,6 +774,20 @@ Options:
   --json              Print the record itself on stdout
 ```
 
+### The update runner
+
+The admin page `/admin/settings/software-update` (and an admin token on `/api/admin/software-update`) updates the deployment without a shell. The API drops a signed request into `<root>/update-spool/`; a systemd path unit starts `appctl deploy runner process`, which runs the same update as `appctl deploy update`. Setup, use and recovery: [`docs/runbooks/software-update.md`](../../docs/runbooks/software-update.md); design: [`docs/specs/software-update.md`](../../docs/specs/software-update.md).
+
+```bash
+sudo appctl deploy runner install     # write and start <project>-update.path and .service (root)
+appctl deploy runner status           # runner.json, whether the path unit is active, the latest runs
+appctl deploy runner status --json    # the same as one JSON document on stdout
+sudo appctl deploy runner uninstall   # stop and remove the units and runner.json (root)
+appctl deploy runner process          # handle the waiting requests (what the unit runs; rarely by hand)
+```
+
+Run `install` once per deployment, after one `appctl deploy update` has generated `UPDATE_RUNNER_SECRET` and mounted the spool; run it again if the CLI moves. `install` and `uninstall` are idempotent and fail with a usage error unless run as root. `process` takes the spool lock and exits `0` at once when another runner holds it. Every subcommand takes `--root`, `--apps-root` and `--name` as `update` does; `status` also takes `--json`. The runner only accepts the eight boolean options of the web form; role and credential flags of `deploy update` are terminal-only.
+
 ### Unattended runs
 
 `install` and `update` take answers without a terminal:
@@ -864,7 +878,8 @@ appctl deploy uninstall --purge-storage --confirm-bucket <bucket-name>
 ```
 
 `uninstall` stops the stack and removes the clone, the run logs, the
-`deploy-info` directory, the `.env` and the deployment record. It always
+`deploy-info` directory, the update spool and the update runner's systemd units
+(when installed), the `.env` and the deployment record. It always
 keeps the shared Docker network, the shared proxy, the TLS certificate and
 the renewal cron entry. Each destructive extra needs its own flag plus that
 resource's real name typed back. `--drop-database --confirm-database <name>`
