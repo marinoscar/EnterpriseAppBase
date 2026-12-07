@@ -1,5 +1,13 @@
 # @marinoscar/platform-api
 
+## 0.1.0-next.45
+
+### Patch Changes
+
+- Updated dependencies [21acaf6]
+  - @marinoscar/platform-contract@0.1.0-next.45
+  - @marinoscar/platform-ai-providers@0.1.0-next.45
+
 ## 0.1.0-next.44
 
 ### Patch Changes
