@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
+import { ensureRunner, type EnsureRunnerOptions } from './runner/ensure.js';
+import { acquireHostLock } from './host-lock.js';
 import { composeDirFor } from './app-dir.js';
 
 import { cliName, cliVersion } from '../identity.js';
@@ -195,6 +197,14 @@ export interface InstallOptions extends AppRoleOptions {
   createDatabase?: boolean | undefined;
   /** `--skip-renewal`: do not schedule certificate renewal. */
   skipRenewal?: boolean | undefined;
+  /** `--skip-update-runner`: do not install or refresh the host update runner. */
+  skipUpdateRunner?: boolean | undefined;
+  /** `--no-host-lock`: do not take the host-wide deploy lock. */
+  noHostLock?: boolean | undefined;
+  /** `--lock-timeout <minutes>`: how long to wait for the host lock. Default 60. */
+  lockTimeoutMinutes?: number | undefined;
+  /** Test seam for the `update-runner` step (isRoot, runCommand, hasSystemctl, ...). */
+  runnerEnsure?: Partial<EnsureRunnerOptions> | undefined;
   /**
    * `--skip-oauth-check`: no live Google credential probe and no post-deploy
    * OAuth smoke, and a malformed client id only warns. For deployments with
@@ -1351,6 +1361,24 @@ export function buildInstallSteps(): DeployStep<InstallContext>[] {
       },
     },
     {
+      id: 'update-runner',
+      title: 'Install the update runner',
+      // Not skipped for an unchanged revision: the step refreshes the units so
+      // a moved or upgraded CLI is recorded (#1240).
+      async run(context) {
+        const result = await ensureRunner({
+          deployRoot: context.options.deployRoot,
+          skip: context.options.skipUpdateRunner,
+          hasSpoolSecret: (context.env?.get('UPDATE_RUNNER_SECRET') ?? '') !== '',
+          ...(context.options.runCommand === undefined ? {} : { runCommand: context.options.runCommand }),
+          ...context.options.runnerEnsure,
+        });
+        if (result.kind === 'skipped') return { skipped: result.reason };
+        context.journal.line(`update runner installed (${result.how})${result.unitName === undefined ? '' : `: ${result.unitName}`}`);
+        return undefined;
+      },
+    },
+    {
       id: 'verify',
       title: 'Verify the deployment',
       async run(context) {
@@ -1564,6 +1592,22 @@ async function settleBindPort(
 }
 
 export async function runInstall(requested: InstallOptions): Promise<InstallResult> {
+  // One lock per host, before the first step, released whatever the outcome (#1240).
+  const release = await acquireHostLock({
+    proxyRoot: requested.proxyRoot,
+    command: 'install',
+    disabled: requested.noHostLock === true,
+    ...(requested.lockTimeoutMinutes === undefined ? {} : { timeoutMinutes: requested.lockTimeoutMinutes }),
+    ...(requested.hooks === undefined ? {} : { hooks: requested.hooks }),
+  });
+  try {
+    return await runInstallLocked(requested);
+  } finally {
+    release();
+  }
+}
+
+async function runInstallLocked(requested: InstallOptions): Promise<InstallResult> {
   // Every step reads `options.groups`, so widening it once here is what puts
   // the always-on groups (#567) into the wizard, the compose file list, the
   // health gate and the recorded state alike.

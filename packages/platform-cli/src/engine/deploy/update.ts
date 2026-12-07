@@ -90,6 +90,8 @@ import {
 } from './version-step.js';
 import { writeDeployInfo, type DeployInfoInput } from './deploy-info.js';
 import { ensureSpool, spoolPaths } from './runner/spool.js';
+import { ensureRunner, type EnsureRunnerOptions } from './runner/ensure.js';
+import { acquireHostLock, proxyRootOfDeployment } from './host-lock.js';
 import { collectHostFacts } from './host-facts.js';
 import { observeProxy, proxyInfoOf } from './run-record.js';
 import {
@@ -170,6 +172,14 @@ export interface UpdateOptions extends AppRoleOptions {
   createDatabase?: boolean | undefined;
   /** `--skip-renewal`; see InstallOptions.skipRenewal. */
   skipRenewal?: boolean | undefined;
+  /** `--skip-update-runner`: do not install or refresh the host update runner. */
+  skipUpdateRunner?: boolean | undefined;
+  /** `--no-host-lock`: do not take the host-wide deploy lock. */
+  noHostLock?: boolean | undefined;
+  /** `--lock-timeout <minutes>`: how long to wait for the host lock. Default 60. */
+  lockTimeoutMinutes?: number | undefined;
+  /** Test seam for the `update-runner` step (isRoot, runCommand, hasSystemctl, ...). */
+  runnerEnsure?: Partial<EnsureRunnerOptions> | undefined;
   /** `--skip-oauth-check`: no post-deploy OAuth smoke. */
   skipOAuthCheck?: boolean | undefined;
   /**
@@ -1444,6 +1454,24 @@ export function buildUpdateSteps(): DeployStep<UpdateContext>[] {
       },
     },
     {
+      id: 'update-runner',
+      title: 'Install the update runner',
+      // Not skipped for an unchanged revision: the step refreshes the units so
+      // a moved or upgraded CLI is recorded (#1240).
+      async run(context) {
+        const result = await ensureRunner({
+          deployRoot: context.options.deployRoot,
+          skip: context.options.skipUpdateRunner,
+          hasSpoolSecret: (context.env?.get('UPDATE_RUNNER_SECRET') ?? '') !== '',
+          ...(context.options.runCommand === undefined ? {} : { runCommand: context.options.runCommand }),
+          ...context.options.runnerEnsure,
+        });
+        if (result.kind === 'skipped') return { skipped: result.reason };
+        context.journal.line(`update runner installed (${result.how})${result.unitName === undefined ? '' : `: ${result.unitName}`}`);
+        return undefined;
+      },
+    },
+    {
       id: 'verify',
       title: 'Verify the deployment',
       skip: skipWhenUnchanged,
@@ -1573,6 +1601,22 @@ async function resolveStateForUpdate(options: UpdateOptions): Promise<DeployStat
 const DEFAULT_ADOPTED_BIND_PORT = 3535;
 
 export async function runUpdate(options: UpdateOptions): Promise<UpdateResult> {
+  // One lock per host, before the first step, released whatever the outcome (#1240).
+  const release = await acquireHostLock({
+    proxyRoot: proxyRootOfDeployment(options.deployRoot),
+    command: 'update',
+    disabled: options.noHostLock === true,
+    ...(options.lockTimeoutMinutes === undefined ? {} : { timeoutMinutes: options.lockTimeoutMinutes }),
+    ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
+  });
+  try {
+    return await runUpdateLocked(options);
+  } finally {
+    release();
+  }
+}
+
+async function runUpdateLocked(options: UpdateOptions): Promise<UpdateResult> {
   // The precondition install does not have, and the reason this is its own
   // command: nothing to update is a different situation from nothing installed.
   //

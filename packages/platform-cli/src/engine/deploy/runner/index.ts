@@ -17,3 +17,4 @@ export { CANCEL_POLL_MS, processSpool, type HandledRequest, type ProcessOptions,
 export { classifyRequest, type ClassifyOptions, type RejectCode, type RequestVerdict } from './request.js';
 export { signPayload, verifySignature } from './signing.js';
 export { UPDATE_SPOOL_DIRNAME, applyRetention, atomicWrite, ensureSpool, spoolPaths, type SpoolPaths } from './spool.js';
+export { ensureRunner, onPath, runnerInstallCommand, type EnsureRunnerOptions, type EnsureRunnerResult } from './ensure.js';

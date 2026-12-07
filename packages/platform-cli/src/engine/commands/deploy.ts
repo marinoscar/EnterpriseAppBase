@@ -248,6 +248,9 @@ export function registerDeployCommand(
     .option('--allow-reduced-role', 'Consent: accept a role the server would not give CREATEROLE/createrole_self_grant')
     .option('--show-credentials', 'Print the generated application login once at the end (never journaled)')
     .option('--skip-renewal', 'Do not schedule certificate renewal')
+    .option('--skip-update-runner', 'Do not install or refresh the host update runner')
+    .option('--no-host-lock', 'Do not take the host-wide deploy lock (other deploys may overlap)')
+    .option('--lock-timeout <minutes>', 'Minutes to wait for another deploy on this host to finish', '60')
     .option('--skip-oauth-check', 'Do not verify the Google OAuth credentials with Google')
     .option('--no-cache', 'Rebuild images without the layer cache')
     .option('--force', 'Discard uncommitted changes in the checkout')
@@ -326,6 +329,9 @@ export function registerDeployCommand(
     .option('--allow-reduced-role', 'Consent: accept a role the server would not give CREATEROLE/createrole_self_grant')
     .option('--show-credentials', 'Print the generated application login once at the end (never journaled)')
     .option('--skip-renewal', 'Do not schedule certificate renewal')
+    .option('--skip-update-runner', 'Do not install or refresh the host update runner')
+    .option('--no-host-lock', 'Do not take the host-wide deploy lock (other deploys may overlap)')
+    .option('--lock-timeout <minutes>', 'Minutes to wait for another deploy on this host to finish', '60')
     .option('--skip-oauth-check', 'Do not run the post-deploy OAuth sign-in smoke')
     .option('--proxy-container <name>', PROXY_CONTAINER_HELP)
     .option('--proxy-mode <mode>', PROXY_MODE_HELP)
@@ -524,6 +530,8 @@ export function registerDeployCommand(
     .option('--proxy-container <name>', PROXY_CONTAINER_HELP)
     .option('--proxy-mode <mode>', PROXY_MODE_HELP)
     .option('--dry-run', 'Report what would be removed and change nothing')
+    .option('--no-host-lock', 'Do not take the host-wide deploy lock (other deploys may overlap)')
+    .option('--lock-timeout <minutes>', 'Minutes to wait for another deploy on this host to finish', '60')
     .option(
       '--drop-database',
       'Also DROP the PostgreSQL database named by POSTGRES_DB, after the stack stops (needs --confirm-database)',
@@ -620,6 +628,8 @@ export interface UninstallCommandOptions {
   proxyContainer?: string | undefined;
   proxyMode?: string | undefined;
   dryRun?: boolean;
+  hostLock?: boolean | undefined;
+  lockTimeout?: string | undefined;
   dropDatabase?: boolean;
   confirmDatabase?: string;
   purgeStorage?: boolean;
@@ -666,6 +676,7 @@ export async function runUninstallCommand(
     ...(options.confirmDatabase === undefined ? {} : { confirmDatabase: options.confirmDatabase }),
     ...(options.purgeStorage === undefined ? {} : { purgeStorage: options.purgeStorage }),
     ...(options.confirmBucket === undefined ? {} : { confirmBucket: options.confirmBucket }),
+    ...hostLockOptions(options),
     ...(ctx?.runCommand === undefined ? {} : { runCommand: ctx.runCommand }),
   });
 
@@ -1438,6 +1449,10 @@ export interface InstallCommandOptions extends AppRoleCommandOptions {
   createDatabase?: boolean | undefined;
   skipRenewal?: boolean | undefined;
   skipOauthCheck?: boolean | undefined;
+  skipUpdateRunner?: boolean | undefined;
+  /** Commander's negated form: FALSE when `--no-host-lock` was passed. */
+  hostLock?: boolean | undefined;
+  lockTimeout?: string | undefined;
   cache: boolean;
   force?: boolean | undefined;
   staging?: boolean | undefined;
@@ -1550,6 +1565,21 @@ function resolveApp(
   }
 }
 
+/** `--no-host-lock` and `--lock-timeout`, as engine options. */
+function hostLockOptions(options: { hostLock?: boolean | undefined; lockTimeout?: string | undefined }): {
+  noHostLock?: true;
+  lockTimeoutMinutes?: number;
+} {
+  const minutes = options.lockTimeout === undefined ? undefined : Number(options.lockTimeout);
+  if (minutes !== undefined && (!Number.isFinite(minutes) || minutes <= 0)) {
+    throw new UsageError(`--lock-timeout must be a positive number of minutes, got "${options.lockTimeout}"`);
+  }
+  return {
+    ...(options.hostLock === false ? { noHostLock: true as const } : {}),
+    ...(minutes === undefined ? {} : { lockTimeoutMinutes: minutes }),
+  };
+}
+
 export async function runInstallCommand(
   options: InstallCommandOptions,
   ctx?: DeployContext,
@@ -1591,6 +1621,8 @@ export async function runInstallCommand(
     ...(options.bootstrapProxy === undefined ? {} : { bootstrapProxy: options.bootstrapProxy }),
     ...(options.createDatabase === undefined ? {} : { createDatabase: options.createDatabase }),
     ...(options.skipRenewal === undefined ? {} : { skipRenewal: options.skipRenewal }),
+    ...(options.skipUpdateRunner === undefined ? {} : { skipUpdateRunner: options.skipUpdateRunner }),
+    ...hostLockOptions(options),
     ...(options.skipOauthCheck === undefined ? {} : { skipOAuthCheck: options.skipOauthCheck }),
     ...(options.cache === false ? { noCache: true } : {}),
     ...(options.force === undefined ? {} : { force: options.force }),
@@ -1683,6 +1715,10 @@ export interface UpdateCommandOptions extends AppRoleCommandOptions {
   createDatabase?: boolean | undefined;
   skipRenewal?: boolean | undefined;
   skipOauthCheck?: boolean | undefined;
+  skipUpdateRunner?: boolean | undefined;
+  /** Commander's negated form: FALSE when `--no-host-lock` was passed. */
+  hostLock?: boolean | undefined;
+  lockTimeout?: string | undefined;
   proxyContainer?: string | undefined;
   proxyMode?: string | undefined;
   appVersion?: string | undefined;
@@ -1728,6 +1764,8 @@ export async function runUpdateCommand(
     ...(options.skipProxy === undefined ? {} : { skipProxy: options.skipProxy }),
     ...(options.createDatabase === undefined ? {} : { createDatabase: options.createDatabase }),
     ...(options.skipRenewal === undefined ? {} : { skipRenewal: options.skipRenewal }),
+    ...(options.skipUpdateRunner === undefined ? {} : { skipUpdateRunner: options.skipUpdateRunner }),
+    ...hostLockOptions(options),
     ...(options.skipOauthCheck === undefined ? {} : { skipOAuthCheck: options.skipOauthCheck }),
     ...(options.appVersion === undefined ? {} : { appVersion: options.appVersion }),
     ...(options.versionBump === false ? { noVersionBump: true } : {}),
