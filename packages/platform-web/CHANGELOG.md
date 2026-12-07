@@ -1,5 +1,12 @@
 # @marinoscar/platform-web
 
+## 0.1.0-next.44
+
+### Patch Changes
+
+- 99c4618: Software update: the progress log shows each event once, even when a page of events repeats (#1237).
+  - @marinoscar/platform-contract@0.1.0-next.44
+
 ## 0.1.0-next.43
 
 ### Minor Changes
