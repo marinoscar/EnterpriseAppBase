@@ -1,5 +1,12 @@
 # @marinoscar/platform-cli
 
+## 0.1.0-next.44
+
+### Patch Changes
+
+- @marinoscar/platform-contract@0.1.0-next.44
+- @marinoscar/platform-infra@0.1.0-next.44
+
 ## 0.1.0-next.43
 
 ### Minor Changes

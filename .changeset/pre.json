@@ -176,6 +176,7 @@
     "shell-local-host-mode",
     "shell-seam-2",
     "slice-peer-dependencies",
+    "software-update-log-dedupe",
     "software-update-runs-table",
     "software-update-slice",
     "storage-conformance-proxied-part-deflake",
