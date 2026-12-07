@@ -88,7 +88,8 @@
     "shell/testing": ["@testing-library/react"],
     "timezone": ["@mui/icons-material", "@mui/material", "react"],
     "webhooks": ["@mui/icons-material", "@mui/material", "react"],
-    "alerts": ["@mui/icons-material", "@mui/material", "react", "react-router-dom"]
+    "alerts": ["@mui/icons-material", "@mui/material", "react", "react-router-dom"],
+    "software-update": ["@mui/icons-material", "@mui/material", "react"]
   },
   "platform-contract": {
     "doctor": ["zod"],

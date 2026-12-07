@@ -57,7 +57,7 @@ Standalone: **Yes** means the slice imports and runs with the foundation slices 
 | [`ai`](#ai) | The AI platform: multi-provider, bring-your-own-key AI behind `AiService.forUser`, with organization keys, caps, usage and cost accounting, and the admin and user pages. | API, Web, Contract | `core`, `credentials`, `datatable`, `doctor`, `identity`, `jobs`, `nodes`, `otel-core`, `settings`, `storage` | With slices |
 | [`db-backup`](#db-backup) | Database backup and restore: streamed `pg_dump` into object storage, schedule and retention, the guarded in-app restore and the admin page. | API, Web, Contract | `core`, `doctor`, `email`, `identity`, `jobs`, `otel-core`, `settings`, `storage` | With slices |
 | [`android-app`](#android-app) | The server half of the Android companion: trusted apps and Digital Asset Links, hosted APK releases with signed downloads, the `android_app` push channel and the admin page. | API, Web, Contract | `core`, `doctor`, `identity`, `notifications`, `settings`, `storage` | With slices |
-| [`software-update`](#software-update) | Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history. | API, Contract | `core`, `host`, `identity`, `jobs`, `notifications` | With slices |
+| [`software-update`](#software-update) | Updating the deployed app from the admin UI: signed requests dropped into a host spool, a systemd-run host runner that calls `deploy update`, live progress and run history. | API, Web, Contract | `core`, `datatable`, `host`, `identity`, `jobs`, `notifications` | With slices |
 | [`user-data`](#user-data) | Deleting data: per-user data reset with scopes, the admin factory reset and organization offboarding, driven by registered categories and a relation-ordered purge planner. | API, Web, Contract | `core`, `doctor`, `exports`, `host`, `identity`, `jobs`, `otel-core`, `sharing`, `storage` | With slices |
 | [`webhooks`](#webhooks) | Outbound signed webhooks: endpoints for a member, an organization or the deployment, an open event catalog, an SSRF-safe delivery job with retries and a circuit breaker, domain-event bridges and a notification channel. | API, Web, Contract | `core`, `credentials`, `datatable`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core` | With slices |
 | [`alerts`](#alerts) | Alert rules over telemetry metrics, worker-node events and fleet health, incidents with a pending, firing and resolved state machine, notifications and optional webhooks on a transition, and the admin routes. | API, Web, Contract | `core`, `datatable`, `doctor`, `email`, `identity`, `jobs`, `nodes`, `notifications`, `otel-core`, `telemetry` | With slices |
@@ -620,11 +620,14 @@ None.
 | Part | Import paths | Depends on (slices) | Install beyond the required peers | README |
 |---|---|---|---|---|
 | API (`platform-api`) | `/software-update` | `core`, `identity`, `jobs`, `notifications`, `host` | `@nestjs/config`, `@nestjs/event-emitter`, `@nestjs/jwt`, `@nestjs/passport`, `@nestjs/schedule`, `@nestjs/terminus`, `@prisma/client-runtime-utils`, `fastify`, `passport` | [README](../packages/platform-api/src/software-update/README.md) |
+| Web (`platform-web`) | `/software-update/headless`, `/software-update/ui` | `core`, `datatable` | `@mui/icons-material`, `@mui/x-data-grid` | [README](../packages/platform-web/src/software-update/README.md) |
 | Contract (`platform-contract`) | `/software-update` | none | none | [README](../packages/platform-contract/src/software-update/README.md) |
 
 **Admin and settings cards.**
 
-None.
+| Card | Route | Permission | Feature gate | Declared by |
+|---|---|---|---|---|
+| Software update | `/admin/settings/software-update` | `software_update:read` | none | the package (data the app spreads into its registry) |
 
 **Permissions it adds.** `software_update:{read,write}`
 

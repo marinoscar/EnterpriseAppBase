@@ -152,6 +152,11 @@ export const mockAdminUser: MockUser = {
     'telemetry:read',
     'telemetry:write',
     'telemetry:query',
+    // Present because the seeded `admin` role grants them (#1232, epic #1228).
+    // Without these, every test rendering the real Console surface would
+    // silently be testing a hub with no `Software update` card.
+    'software_update:read',
+    'software_update:write',
   ],
   isActive: true,
   createdAt: new Date().toISOString(),

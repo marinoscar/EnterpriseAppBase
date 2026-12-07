@@ -558,6 +558,8 @@ describe('the Operations group (#266)', () => {
       'About',
       // #1046: appended, the deployment's outbound webhooks.
       'Webhooks',
+      // #1233: appended, updating the deployed application.
+      'Software update',
     ]);
   });
 
@@ -574,6 +576,7 @@ describe('the Operations group (#266)', () => {
     // #401 shipped routed from the start — it was never declared ahead of its
     // page, so there was no inert state to flip.
     expect(cardsByTitle.get('About')?.path).toBe('/admin/settings/about');
+    expect(cardsByTitle.get('Software update')?.path).toBe('/admin/settings/software-update');
   });
 
   it('has no inert card left — every page the group declared has shipped', () => {
@@ -701,6 +704,25 @@ describe('the Operations group (#266)', () => {
       expect(rolesConstants).toContain("DB_BACKUP_RESTORE: 'db_backup:restore'");
       expect(dbBackupController).toContain('PERMISSIONS.DB_BACKUP_RESTORE');
       expect(card?.permission).not.toBe('db_backup:restore');
+    });
+
+    it('binds Software update to software_update:read, which software-update.controller.ts enforces on its reads', () => {
+      // #1233, epic #1228. The card mirrors the controller's read permission;
+      // `software_update:write` (check, start, cancel) is gated in the page.
+      const card = cardsByTitle.get('Software update');
+      expect(card?.permission).toBe('software_update:read');
+      const softwareUpdateController = readFileSync(
+        resolve(PLATFORM_API_SRC, 'software-update/software-update.controller.ts'),
+        'utf8',
+      );
+      const softwareUpdatePermissions = readFileSync(
+        resolve(PLATFORM_API_SRC, 'software-update/software-update.permissions.ts'),
+        'utf8',
+      );
+      expect(softwareUpdatePermissions).toContain("id: 'software_update:read'");
+      expect(softwareUpdateController).toContain('PERMISSIONS.SOFTWARE_UPDATE_READ');
+      expect(softwareUpdateController).toContain('PERMISSIONS.SOFTWARE_UPDATE_WRITE');
+      expect(card?.feature).toBeUndefined();
     });
   });
 

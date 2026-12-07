@@ -56,6 +56,8 @@
     "src/ai/ui/require-ai-enabled.ts",
     "src/db-backup/headless/index.ts",
     "src/db-backup/ui/index.ts",
+    "src/software-update/headless/index.ts",
+    "src/software-update/ui/index.ts",
     "src/android-app/headless/index.ts",
     "src/android-app/ui/index.ts",
     "src/user-data/headless/index.ts",
