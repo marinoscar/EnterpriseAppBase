@@ -100,12 +100,19 @@ export async function ensureRunner(options: EnsureRunnerOptions): Promise<Ensure
   const run = options.runCommand ?? realRunCommand;
   const isRoot = options.isRoot ?? (typeof process.getuid === 'function' && process.getuid() === 0);
   if (isRoot) {
-    const info = await (options.install ?? installRunner)({
-      deployRoot: options.deployRoot,
-      isRoot: true,
-      ...(options.runCommand === undefined ? {} : { runCommand: options.runCommand }),
-      ...options.installOptions,
-    });
+    let info: RunnerInfo;
+    try {
+      info = await (options.install ?? installRunner)({
+        deployRoot: options.deployRoot,
+        isRoot: true,
+        ...(options.runCommand === undefined ? {} : { runCommand: options.runCommand }),
+        ...options.installOptions,
+      });
+    } catch (error) {
+      // The runner is an add-on: a failure here never fails the deploy.
+      const message = error instanceof Error ? (error.message.split('\n')[0] ?? '') : String(error);
+      return { kind: 'skipped', reason: `could not install the runner (${message}); run: ${runnerInstallCommand({ deployRoot: options.deployRoot })}` };
+    }
     return { kind: 'installed', how: 'in-process', unitName: info.unitName };
   }
 

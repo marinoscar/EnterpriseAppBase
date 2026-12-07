@@ -520,6 +520,8 @@ export interface RunnerInfo {
   unitName: string;
   /** When the runner was installed. */
   installedAt: string;
+  /** The account the unit runs as; absent in a `runner.json` written before it was recorded (root). */
+  user?: string | undefined;
 }
 
 /**
@@ -536,6 +538,7 @@ export const runnerInfoSchema: z.ZodType<RunnerInfo> = z.object({
   deployRoot: z.string(),
   unitName: z.string(),
   installedAt: iso,
+  user: z.string().optional(),
 });
 
 /**

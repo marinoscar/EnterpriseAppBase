@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lchownSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { runnerInfoSchema, type RunnerInfo } from '@marinoscar/platform-contract/software-update';
@@ -48,6 +48,101 @@ export interface RunnerInstallOptions {
   cliVersion?: string | undefined;
   /** The clock. */
   now?: (() => Date) | undefined;
+  /** Who owns a path (uid, gid), or undefined when absent; default `fs.statSync`. */
+  statOwner?: ((path: string) => { uid: number; gid: number } | undefined) | undefined;
+  /** The account for a uid/gid; default reads `/etc/passwd` and `/etc/group`. */
+  lookupUser?: ((uid: number, gid: number) => RunnerAccount | undefined) | undefined;
+  /** Changes ownership of a path (not following links); default `fs.lchownSync`. */
+  chown?: ((path: string, uid: number, gid: number) => void) | undefined;
+}
+
+/** The account the runner unit runs as. */
+export interface RunnerAccount {
+  /** The login name. */
+  name: string;
+  /** The primary group's name. */
+  group: string;
+  /** The home directory. */
+  home: string;
+  /** Numeric ids, for `chown`. */
+  uid: number;
+  /** See `uid`. */
+  gid: number;
+}
+
+/**
+ * The deployment's owner: whoever owns `<deployRoot>/repo`, else `<deployRoot>`.
+ * Undefined when that is root (the unit then stays root) or cannot be resolved.
+ */
+export function resolveRunnerAccount(
+  deployRoot: string,
+  seams: Pick<RunnerInstallOptions, 'statOwner' | 'lookupUser'> = {},
+): RunnerAccount | undefined {
+  const statOwner =
+    seams.statOwner ??
+    ((path: string) => {
+      try {
+        const { uid, gid } = statSync(path);
+        return { uid, gid };
+      } catch {
+        return undefined;
+      }
+    });
+  const owner = statOwner(join(deployRoot, 'repo')) ?? statOwner(deployRoot);
+  if (owner === undefined || owner.uid === 0) return undefined;
+  return (seams.lookupUser ?? lookupAccount)(owner.uid, owner.gid);
+}
+
+/** Reads `/etc/passwd` and `/etc/group` for a uid/gid. */
+export function lookupAccount(uid: number, gid: number): RunnerAccount | undefined {
+  const read = (file: string): string[][] => {
+    try {
+      return readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '' && !line.startsWith('#'))
+        .map((line) => line.split(':'));
+    } catch {
+      return [];
+    }
+  };
+  const user = read('/etc/passwd').find((fields) => Number(fields[2]) === uid);
+  if (user?.[0] === undefined) return undefined;
+  const group = read('/etc/group').find((fields) => Number(fields[2]) === gid);
+  return { name: user[0], group: group?.[0] ?? String(gid), home: user[5] ?? '/', uid, gid };
+}
+
+/** `chown` of the spool except what is inside `requests/`; see {@link installRunner}. */
+function handSpoolTo(
+  paths: ReturnType<typeof spoolPaths>,
+  account: RunnerAccount,
+  chown: (path: string, uid: number, gid: number) => void,
+): void {
+  const give = (path: string): void => {
+    try {
+      chown(path, account.uid, account.gid);
+    } catch {
+      // Absent or not ours to change: the runner reports it when it matters.
+    }
+  };
+  // `requests/` itself, not its files: it is sticky (1777) and the API writes
+  // there; the owner of a sticky directory may remove and rename any entry,
+  // which is what lets the unprivileged runner consume the API's requests.
+  for (const path of [paths.root, paths.requests, paths.lock, paths.check, paths.runnerInfo]) give(path);
+  const walk = (dir: string): void => {
+    give(dir);
+    let names: import('node:fs').Dirent[];
+    try {
+      names = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of names) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else give(full);
+    }
+  };
+  walk(paths.runs);
 }
 
 /** `<composeProject>-update`: the unit name without suffix. */
@@ -75,6 +170,8 @@ export function renderRunnerUnits(input: {
   deployRoot: string;
   requestsGlob: string;
   pathEnv: string;
+  /** Run as this account (with its HOME); absent runs as root. */
+  account?: Pick<RunnerAccount, 'name' | 'group' | 'home'> | undefined;
 }): { path: string; service: string } {
   const exec = [input.nodePath, input.scriptPath, 'deploy', 'runner', 'process', '--root', input.deployRoot]
     .map(quoteExecArg)
@@ -100,8 +197,10 @@ export function renderRunnerUnits(input: {
       '',
       '[Service]',
       'Type=oneshot',
+      ...(input.account === undefined ? [] : [`User=${input.account.name}`, `Group=${input.account.group}`]),
       `ExecStart=${exec}`,
       `Environment="PATH=${input.pathEnv}"`,
+      ...(input.account === undefined ? [] : [`Environment="HOME=${input.account.home}"`]),
       // An update builds images: no start timeout.
       'TimeoutStartSec=infinity',
       '',
@@ -128,7 +227,12 @@ export async function installRunner(options: RunnerInstallOptions): Promise<Runn
   const name = options.cliName ?? currentCliName();
 
   ensureSpool(paths);
+  // The unit runs as the deployment's owner, like a terminal `deploy update`
+  // (#1241): git refuses a checkout another user owns, and the operator's
+  // credentials and tool configuration live in their home.
+  const account = resolveRunnerAccount(options.deployRoot, options);
   const units = renderRunnerUnits({
+    ...(account === undefined ? {} : { account }),
     unitName,
     description: `${cliIdentity().productName} software update runner (${unitName})`,
     nodePath,
@@ -149,11 +253,13 @@ export async function installRunner(options: RunnerInstallOptions): Promise<Runn
     cliVersion: options.cliVersion ?? currentCliVersion(),
     cliPath: scriptPath,
     nodePath,
+    ...(account === undefined ? {} : { user: account.name }),
     deployRoot: options.deployRoot,
     unitName,
     installedAt: (options.now ?? (() => new Date()))().toISOString(),
   };
   atomicWrite(paths.runnerInfo, `${JSON.stringify(info, null, 2)}\n`);
+  if (account !== undefined) handSpoolTo(paths, account, options.chown ?? lchownSync);
   return info;
 }
 

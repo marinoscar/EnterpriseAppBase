@@ -97,6 +97,7 @@ export async function runRunnerStatus(
       [
         `Unit      ${installed.unitName}.path (${pathActive === null ? 'unknown' : pathActive ? 'active' : 'inactive'})`,
         `CLI       ${installed.cliName} ${installed.cliVersion}`,
+        `User      ${installed.user ?? 'root'}`,
         `Installed ${installed.installedAt}`,
         runs.length === 0 ? 'No runs yet.' : 'Runs:',
         ...runs.map((run) => `  ${run.startedAt}  ${run.kind.padEnd(6)} ${run.state.padEnd(9)} ${run.runId}`),

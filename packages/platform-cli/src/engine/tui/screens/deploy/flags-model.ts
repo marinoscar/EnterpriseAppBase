@@ -266,6 +266,9 @@ export const UPDATE_TOGGLES: readonly ToggleFlag[] = [
  * flag that stops being justifiable becomes visible as a stale sentence.
  */
 export const NOT_IN_TUI: Readonly<Record<string, string>> = Object.freeze({
+  '--skip-update-runner': 'An operator escape hatch for hosts that manage the update runner by hand; the screen always lets the step decide.',
+  '--no-host-lock': 'Bypassing the host-wide deploy lock is for an operator who knows the holder is gone; not a toggle on a screen.',
+  '--lock-timeout': 'The default wait (60 minutes) is right for a screen; the flag is for scripts.',
   '--json':
     'A machine-readable report on stdout is meaningless while ink owns the terminal.',
   '--no-color':

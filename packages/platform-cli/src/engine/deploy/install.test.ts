@@ -85,6 +85,7 @@ describe('the install pipeline', () => {
       'proxy-bootstrap',
       'publish',
       'renewal',
+      'update-runner',
       'verify',
       'publish-version',
     ]);
