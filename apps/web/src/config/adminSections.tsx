@@ -66,6 +66,8 @@ import { androidAppSettingsPage } from '@marinoscar/platform-web/android-app/ui'
 import { webhooksAdminSections } from '@marinoscar/platform-web/webhooks/ui';
 // Alerts (#1047): the Observability card, from the alerts slice as data.
 import { alertsAdminCards } from '@marinoscar/platform-web/alerts/ui';
+// Issue #1233, epic #1228: the software update slice's card, as data.
+import { softwareUpdateAdminSections } from '@marinoscar/platform-web/software-update/ui';
 
 // The card and section TYPES and the helpers every surface runs over this
 // registry (`visibleSettingsSections`, `settingsPageTitle`, `isFeatureEnabled`)
@@ -444,6 +446,15 @@ export const ADMIN_SECTIONS: SettingsSectionDef[] = [
       // writes (`system_webhooks:write`) are gated inside the page.
       // OPERATIONS, NOT GENERAL: deliveries are work dispatched and watched.
       ...webhooksAdminSections.operations,
+      // Issue #1233, epic #1228. `Software update`, APPENDED: what is deployed,
+      // "Check for updates", the update wizard with live progress and the run
+      // history, the software-update slice's card as data.
+      // `software_update:read` is the exact string every read route of the
+      // packaged `/api/admin/software-update` controller enforces
+      // (`SOFTWARE_UPDATE_PERMISSIONS`); checking, starting and cancelling
+      // (`software_update:write`) are gated inside the page.
+      // OPERATIONS, NOT GENERAL: an update is work dispatched and watched.
+      ...softwareUpdateAdminSections.operations,
     ],
   },
   {

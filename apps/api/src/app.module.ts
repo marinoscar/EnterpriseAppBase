@@ -18,6 +18,7 @@ import { EmailModule } from './platform/email/email.config';
 import { BroadcastsModule } from './platform/notifications/notifications.config';
 import { NotificationsModule } from './platform/notifications/notifications.config';
 import { alertsModule } from './platform/alerts/alerts.config';
+import { softwareUpdateModule } from './platform/software-update/software-update.config';
 import { webhooksModule } from './platform/webhooks/webhooks.config';
 import { JobsModule } from './platform/jobs/jobs.config';
 import { ExamplesModule } from './examples/examples.module';
@@ -245,6 +246,14 @@ import configuration from './config/configuration';
     // health, incidents and their notifications (`/api/admin/alerts`), from
     // `@marinoscar/platform-api/alerts`. Binding: `platform/alerts/alerts.config.ts`.
     alertsModule,
+
+    // Software update (#1232, epic #1228): update the deployed app from the
+    // admin UI or with an admin token (`/api/admin/software-update`). The API
+    // drops a signed request into a spool a host runner executes; the slice
+    // reconciles the runner's progress. From
+    // `@marinoscar/platform-api/software-update`. Binding:
+    // `platform/software-update/software-update.config.ts`.
+    softwareUpdateModule,
 
     // Outbound webhooks (#1046): signed deliveries of platform events to
     // endpoints a member, an organization or the deployment registers

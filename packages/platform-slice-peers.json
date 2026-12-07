@@ -55,6 +55,7 @@
     "user-data": ["@nestjs/common", "@nestjs/core", "@nestjs/swagger", "@opentelemetry/api", "nestjs-zod", "zod"],
     "webhooks": ["@nestjs/common", "@nestjs/event-emitter", "@nestjs/schedule", "@nestjs/swagger", "@opentelemetry/api", "nestjs-zod", "zod"],
     "alerts": ["@nestjs/common", "@nestjs/config", "@nestjs/event-emitter", "@nestjs/schedule", "@nestjs/swagger", "@opentelemetry/api", "nestjs-zod", "zod"],
+    "software-update": ["@nestjs/common", "@nestjs/schedule", "@nestjs/swagger", "nestjs-zod", "zod"],
     "manifest": [],
     "host": ["@nestjs/common", "@nestjs/config", "@nestjs/core", "@nestjs/jwt", "@nestjs/swagger", "@nestjs/terminus", "@opentelemetry/api", "fastify", "nestjs-zod", "rxjs", "zod"],
     "ai/testing": ["supertest"],
@@ -87,7 +88,8 @@
     "shell/testing": ["@testing-library/react"],
     "timezone": ["@mui/icons-material", "@mui/material", "react"],
     "webhooks": ["@mui/icons-material", "@mui/material", "react"],
-    "alerts": ["@mui/icons-material", "@mui/material", "react", "react-router-dom"]
+    "alerts": ["@mui/icons-material", "@mui/material", "react", "react-router-dom"],
+    "software-update": ["@mui/icons-material", "@mui/material", "react"]
   },
   "platform-contract": {
     "doctor": ["zod"],
@@ -107,6 +109,7 @@
     "exports": ["zod"],
     "ai": ["zod"],
     "db-backup": ["zod"],
+    "software-update": ["zod"],
     "android-app": ["zod"],
     "user-data": ["zod"],
     "alerts": ["zod"]

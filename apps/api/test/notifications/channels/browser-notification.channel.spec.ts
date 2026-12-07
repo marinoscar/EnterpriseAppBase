@@ -125,6 +125,24 @@ const SAMPLE_PAYLOADS: Record<string, unknown> = {
     reason: 'circuit_open',
     host: 'receiver.example.test',
   },
+  'software_update.succeeded': {
+    runId: 'run-1',
+    status: 'succeeded',
+    changed: true,
+    toVersion: '1.2.3',
+    toSha: 'abcdef1234567',
+    errorCode: null,
+    errorMessage: null,
+  },
+  'software_update.failed': {
+    runId: 'run-1',
+    status: 'failed',
+    changed: null,
+    toVersion: null,
+    toSha: null,
+    errorCode: 'BACKUP_FAILED',
+    errorMessage: 'The backup failed.',
+  },
 };
 
 function contextFor(

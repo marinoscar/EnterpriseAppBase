@@ -170,6 +170,10 @@
       "types": "./dist/alerts/testing/index.d.ts",
       "default": "./dist/alerts/testing/index.js"
     },
+    "./software-update": {
+      "types": "./dist/software-update/index.d.ts",
+      "default": "./dist/software-update/index.js"
+    },
     "./android-app": {
       "types": "./dist/android-app/index.d.ts",
       "default": "./dist/android-app/index.js"

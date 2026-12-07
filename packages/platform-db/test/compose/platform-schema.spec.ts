@@ -35,6 +35,7 @@ const OWNERSHIP: Record<string, string[]> = {
   'android-app': ['AndroidAppRelease'],
   alerts: ['AlertRule', 'AlertIncident'],
   webhooks: ['WebhookEndpoint', 'WebhookDelivery', 'WebhookScope', 'WebhookDeliveryStatus'],
+  'software-update': ['SoftwareUpdateRun'],
   oauth: ['OAuthClient', 'OAuthAuthorizationRequest', 'OAuthGrant', 'OAuthAuthorizationCode', 'OAuthToken', 'OAuthClientKind', 'OAuthRequestStatus', 'OAuthTokenKind'],
 };
 
@@ -58,7 +59,7 @@ describe('the shipped platform fragments', () => {
 
   it('declare 48 models and 16 enums, each once', () => {
     const all = inputs.flatMap((i) => parseBlocks(i.text, i.name).blocks).filter((b) => !b.extend);
-    expect(all.filter((b) => b.kind === 'model')).toHaveLength(53);
+    expect(all.filter((b) => b.kind === 'model')).toHaveLength(54);
     expect(all.filter((b) => b.kind === 'enum')).toHaveLength(19);
     expect(new Set(all.map((b) => b.name)).size).toBe(all.length);
   });
@@ -93,7 +94,7 @@ describe('the shipped platform fragments', () => {
     expect(composeFragments(inputs).warnings).toEqual([]);
   });
 
-  it('move the 30 User back-relations and Job.backupRun into the slices that own the foreign keys', () => {
+  it('move the 31 User back-relations and Job.backupRun into the slices that own the foreign keys', () => {
     const { extensions } = composeFragments(inputs);
     const by = (m: string): string[] => extensions.filter((e) => e.model === m).map((e) => `${e.from.replace('package:', '').replace('.prisma', '')}:${e.field}`).sort();
     expect(by('User')).toEqual([
@@ -107,10 +108,11 @@ describe('the shipped platform fragments', () => {
       'settings:orgSettingsUpdates', 'settings:settingsUpdates', 'settings:userSettings',
       'sharing:grantsGiven', 'sharing:grantsReceived', 'sharing:grantsRevoked',
       'sharing:groupInvitesClaimed', 'sharing:groupInvitesSent', 'sharing:groupMembersAdded', 'sharing:groupMemberships', 'sharing:groupsCreated',
+      'software-update:softwareUpdateRuns',
       'storage:storageMigrationRunsCancelled', 'storage:storageMigrationRunsStarted', 'storage:storageObjects',
       'webhooks:webhookEndpoints',
     ]);
-    expect(by('Job')).toEqual(['db-backup:backupRun']);
+    expect(by('Job')).toEqual(['db-backup:backupRun', 'software-update:softwareUpdateRun']);
     expect(by('StorageObject')).toEqual([]);
     expect(by('Group')).toEqual([]);
     expect(by('Organization').filter((e) => e.startsWith('credentials:'))).toEqual(['credentials:orgCredentials']);

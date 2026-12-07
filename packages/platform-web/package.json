@@ -215,6 +215,14 @@
       "types": "./dist/db-backup/ui/index.d.ts",
       "default": "./dist/db-backup/ui/index.js"
     },
+    "./software-update/headless": {
+      "types": "./dist/software-update/headless/index.d.ts",
+      "default": "./dist/software-update/headless/index.js"
+    },
+    "./software-update/ui": {
+      "types": "./dist/software-update/ui/index.d.ts",
+      "default": "./dist/software-update/ui/index.js"
+    },
     "./android-app/headless": {
       "types": "./dist/android-app/headless/index.d.ts",
       "default": "./dist/android-app/headless/index.js"

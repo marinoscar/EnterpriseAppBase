@@ -58,6 +58,7 @@ const BEFORE: Readonly<Record<string, Record<string, string | boolean>>> = {
   GREPTIME_ADMIN_USER: { group: 'observability' },
   GREPTIME_ADMIN_PASSWORD: { group: 'observability', secret: true, generate: 'hex-32', autoGenerate: true },
   STACK_AGENT_TOKEN: { secret: true, generate: 'hex-32', autoGenerate: true },
+  UPDATE_RUNNER_SECRET: { secret: true, generate: 'hex-32', autoGenerate: true },
   SES_REGION: { group: 'email' },
   EVENT_BUS_ADAPTER: { validate: '[function]' },
 };

@@ -44,10 +44,10 @@ const scopeOf = (catalog: PermissionCatalog, scope: 'system' | 'org') =>
 describe('the platform permission sets', () => {
   const catalog = platformPermissionCatalog();
 
-  it('compose into one catalog: four roles, 61 permissions, each once', () => {
+  it('compose into one catalog: four roles, 63 permissions, each once', () => {
     expect(catalog.roles.map((role) => role.name)).toEqual(['admin', 'contributor', 'viewer', 'org_admin']);
-    expect(catalog.permissions).toHaveLength(61);
-    expect(new Set(catalog.permissions.map((entry) => entry.name)).size).toBe(61);
+    expect(catalog.permissions).toHaveLength(63);
+    expect(new Set(catalog.permissions.map((entry) => entry.name)).size).toBe(63);
   });
 
   it('list the permissions in set order, then key order', () => {

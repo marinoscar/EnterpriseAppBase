@@ -127,6 +127,10 @@ const WorkersPage = lazy(() =>
 // dialog. Lazy for the same reason: a DataTable, a policy form and the restore
 // dialog that nobody who never opens the Console will ever mount.
 const DbBackupPage = lazy(() => import('@marinoscar/platform-web/db-backup/ui'));
+// Issue #1233, epic #1228 — the software update page: the deployed version,
+// the update wizard, live progress and the run history. Lazy for the same
+// reason: a DataTable and a wizard nobody who never opens the Console mounts.
+const SoftwareUpdatePage = lazy(() => import('@marinoscar/platform-web/software-update/ui'));
 // Issue #325, epic #319 — the admin broadcast list and its composer. Lazy for
 // the same reason: a DataTable, a composer dialog and a detail dialog that
 // nobody who never opens the Console will ever mount.
@@ -718,6 +722,26 @@ function AppRoutes() {
                         fallback={<Navigate to="/" replace />}
                       >
                         <DbBackupPage />
+                      </RequirePermission>
+                    }
+                  />
+                  {/* Issue #1233, epic #1228. Guarded on `software_update:read`,
+                      the literal string every read route of
+                      `software-update/software-update.controller.ts`
+                      (`@marinoscar/platform-api/software-update`) enforces,
+                      and the same one the `Software update` card declares.
+                      Checking, starting, cancelling and rolling back need
+                      `software_update:write`, which the PAGE gates by not
+                      drawing those controls: the route gate is about
+                      REACHABILITY. */}
+                  <Route
+                    path="/admin/settings/software-update"
+                    element={
+                      <RequirePermission
+                        permission="software_update:read"
+                        fallback={<Navigate to="/" replace />}
+                      >
+                        <SoftwareUpdatePage />
                       </RequirePermission>
                     }
                   />

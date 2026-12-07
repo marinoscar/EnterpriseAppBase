@@ -1,0 +1,139 @@
+# Runbook: Update the deployed application
+
+> **Audience:** operators · **Spec:** [software-update.md](../specs/software-update.md) · **Admin UI:** `/admin/settings/software-update` · **Permission:** `software_update:read` and `software_update:write` (the `admin` role)
+
+Use this to turn on updates from the admin UI and the API, run one, and recover when a run goes wrong. Setup is one-off and needs a shell on the server: you install a systemd runner that applies update requests. After that an administrator updates from the browser or with an admin personal access token. The runner runs the same `deploy update` as the terminal, as root, on the host.
+
+## 1. Before you start
+
+- The deployment was installed with `<cli> deploy install` (a VPS deployment). A hand-built stack has no spool and no runner.
+- You have root (`sudo`) on the server. `<cli>` is the app's CLI (`appctl` in the reference app).
+- Run **one** `<cli> deploy update` with the CLI version that ships this feature. It generates `UPDATE_RUNNER_SECRET` in the deployment's `.env` and recreates the stack with the spool mounted into `api` at `/app/update-spool`. Until then the admin page says updates are not configured.
+- Back up first if you do not rely on the in-app backup: the update runs migrations. Backup first is on by default in the UI when a backup can be taken ([db-backup](../specs/database-backup.md)).
+
+## 2. Install the runner
+
+1. On the server, install it. It writes the systemd units and starts watching the spool:
+
+   ```bash
+   sudo <cli> deploy runner install --root /opt/infra/apps/<app-name>
+   ```
+
+   `--root` (or `--name <app>`) is the same deployment selector `deploy update` takes. Expect `Installed <project>-update.path: requests under .../update-spool/requests now start ...`.
+2. Verify the units and the runner:
+
+   ```bash
+   <cli> deploy runner status --root /opt/infra/apps/<app-name>
+   systemctl status <project>-update.path
+   ```
+
+   Expect `Unit <project>-update.path (active)` and the CLI name and version. `<project>` is the deployment's compose project.
+3. Open `/admin/settings/software-update`. The runner chip reads **Installed**. If it reads **Not installed**, the API cannot see `runner.json` in the spool; see [Troubleshooting](#9-troubleshooting).
+
+Run `runner install` again after the CLI is moved or upgraded: the unit records the absolute path of the CLI it was installed from.
+
+## 3. Check for updates
+
+1. In the page, press **Check for updates**. The runner fetches the remote and reports the commits behind, the latest tags and the suggested next version.
+2. With the API: `POST /api/admin/software-update/check`, then read `lastCheck` from `GET /api/admin/software-update`.
+
+A check is queued behind a running update (one runner at a time).
+
+## 4. Run an update from the UI
+
+1. Press **Update**. Step 1: leave the ref empty to follow the tracked ref, or enter a branch, tag or commit. Set the app version, or tick **Don't bump the version**.
+2. Step 2: choose options (the same toggles as the terminal UI; role and credential flags are not offered). Leave **Back up the database first** on unless it is disabled with a reason.
+3. Step 3: type `UPDATE` and confirm. The run starts at once.
+4. Watch the steps and the log. The application restarts partway through; the page shows "restarting" and reconnects by itself.
+5. Expect `succeeded` and the result card (from, to, duration, journal path). You also get a browser notification when the run ends.
+
+Only one update can be active. A second start answers `SOFTWARE_UPDATE_ACTIVE`.
+
+Cancel with **Cancel** in the run view. Before the runner has the request the run is cancelled at once; afterwards the runner aborts within a few seconds and the run shows `cancelled`.
+
+## 5. Run an update from the API
+
+An admin personal access token works. The full recipe, with a polling script, is in [API.md](../API.md#driving-a-software-update-from-an-agent).
+
+```bash
+curl -sS -X POST "$BASE/api/admin/software-update/runs" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"confirmation":"UPDATE","backupFirst":false}'
+```
+
+Expect `202` and `data.run.id`. Poll `GET /api/admin/software-update/runs/<id>` until `status` is final.
+
+## 6. Rotate the signing secret
+
+The API signs requests with `UPDATE_RUNNER_SECRET`; the runner reads it from `.env` for every request.
+
+1. Make sure no update is active (`GET /api/admin/software-update` has no `activeRun`).
+2. Generate a new value and set `UPDATE_RUNNER_SECRET` in the deployment's `.env` (the file `deploy update` reads): `openssl rand -hex 32`.
+3. Recreate the API so it reads it: `<cli> deploy update --force` (or `docker compose up -d --force-recreate api` in the compose directory).
+4. Check: press **Check for updates**; it completes. A request signed with the old value is refused as `INVALID_SIGNATURE` and the run fails with `RUNNER_DID_NOT_PICK_UP` after two minutes.
+
+The runner needs no restart.
+
+## 7. Recover
+
+**A run is `lost`.** The runner stopped reporting for 10 minutes. The update may still be running.
+
+1. Read the unit's journal and the run's journal path (shown on the run):
+
+   ```bash
+   journalctl -u <project>-update.service -n 200 --no-pager
+   less <deployRoot>/logs/<run>.log
+   ```
+
+2. If the process is alive (`systemctl status <project>-update.service`), wait for it; the run stays `lost` in the UI even after it finishes, so check `<cli> deploy status` for the real outcome.
+3. If it is dead, fix the cause from the journal and start a new update. `lost` is final, so a new run can start.
+
+**A run failed.** The run shows the error, the journal path and, when the previous revision is known, **Roll back**. Roll back opens the form with that revision and "Rebuild even when nothing moved" on. Migrations are not reversed: restore a backup ([database-restore](database-restore.md)) if the schema changed incompatibly.
+
+**A stuck lock.** `runner.lock` in the spool holds the pid of the running `process`. A lock whose process is gone is removed by the next run automatically. If a run is `handed_off` and nothing starts, check `systemctl status <project>-update.service` first. Only if no `deploy runner process` is running (`pgrep -af 'runner process'`), remove it by hand: `sudo rm <deployRoot>/update-spool/runner.lock`.
+
+**Roll back by hand.** `<cli> deploy update --ref <sha> --force --root <deployRoot>` with the sha from the failed run's `rollback.ref`.
+
+## 8. Uninstall the runner
+
+```bash
+sudo <cli> deploy runner uninstall --root /opt/infra/apps/<app-name>
+```
+
+It disables and removes both units and `runner.json`, and leaves the spool's run folders. The admin page then reads **Not installed** and refuses to start updates. `<cli> deploy uninstall` removes the units of the deployment it removes.
+
+## 9. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Page says updates are not configured; `409 NOT_CONFIGURED` | The API has no spool mount or `UPDATE_RUNNER_SECRET` shorter than 32 characters | Run one `<cli> deploy update` with the current CLI; check `UPDATE_RUNNER_SECRET` in `.env` and recreate `api` |
+| `409 RUNNER_NOT_INSTALLED`, chip "Not installed" | No `runner.json` in the spool | [Install the runner](#2-install-the-runner) |
+| `409 SOFTWARE_UPDATE_ACTIVE` | A run is queued or running; `details.activeRunId` names it | Wait, or cancel it |
+| `409 SOFTWARE_UPDATE_RUN_FINISHED` | Cancel on a finished run | None |
+| `400` on start | Wrong confirmation (must be exactly `UPDATE`), unsafe ref, bad version, or both `appVersion` and `noVersionBump` | Fix the body |
+| `503 MAINTENANCE_MODE` on start or check | A maintenance window is open | Close it, or wait; reads and cancel still work |
+| `BACKUP_UNAVAILABLE` | Backup first is on and no backup can be taken (storage provider not active) | Fix storage ([storage-configuration](storage-configuration.md)) or start with backup off |
+| `BACKUP_FAILED` | The backup ended failed | Read the backup run in `/admin/settings/db-backup`; nothing was updated |
+| `SPOOL_WRITE_FAILED` | The API cannot write `requests/` | Check the mount is read-write and `requests/` is mode `1777` |
+| `RUNNER_DID_NOT_PICK_UP` | The path unit is not active, the request was refused, or the secret differs | `systemctl status <project>-update.path`; read `<spool>/runs/rejected-*/status.json` for `INVALID_SIGNATURE`, `INVALID_REQUEST`, `NO_SECRET`; check the host clock |
+| `EXPIRED` | The host clock is more than 15 minutes off the API's, or the runner was down for 15 minutes | Fix time sync; start again |
+| `REPLAY` | A request id was reused | Start again |
+| `UPDATE_FAILED` | `deploy update` failed | The message and the journal path say which step |
+| `RUNNER_LOST` | No heartbeat for 10 minutes | [Recover](#7-recover) |
+| Log lines stop while the page says "restarting" | The API container is being recreated | Wait; the page and a polling client reconnect |
+
+## 10. Summary checklist
+
+- [ ] One `deploy update` with the current CLI has generated `UPDATE_RUNNER_SECRET` and mounted the spool
+- [ ] `sudo <cli> deploy runner install` done; `deploy runner status` shows the unit active
+- [ ] The admin page shows **Installed**; **Check for updates** completes
+- [ ] A backup can be taken, or backup first is deliberately off
+- [ ] Update started from the UI or the API; ended `succeeded`
+- [ ] After a failure: journal read, rolled back or restored as needed
+
+## See also
+
+- [Spec: software update](../specs/software-update.md)
+- [Driving an update from an agent](../API.md#driving-a-software-update-from-an-agent)
+- [VPS deploy runbook](deploy-to-vps.md), [VPS deploy spec](../specs/vps-deploy.md)
+- [Database restore](database-restore.md), [maintenance mode](maintenance-mode.md)

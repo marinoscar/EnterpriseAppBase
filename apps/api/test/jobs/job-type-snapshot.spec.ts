@@ -82,6 +82,9 @@ const REGISTERED_JOB_TYPES: Readonly<Record<string, string>> = {
   'alerts.evaluate': 'Alert evaluation',
   'alerts.evaluate_event': 'Alert evaluation (node event)',
   'alerts.incidents_purge': 'Alert incident purge',
+  // The software-update slice (#1232): both server-only, permanent.
+  'software_update.prepare': 'Software update: prepare',
+  'software_update.reconcile': 'Software update: reconcile',
 };
 
 /**

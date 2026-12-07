@@ -688,3 +688,81 @@ describe('dropDatabase connection settings', () => {
     expect(argv.join(' ')).not.toContain('PGCONNECT_TIMEOUT=');
   });
 });
+
+describe('uninstall removes the update runner units of this deployment (#1230)', () => {
+  function withRunner(): { root: string; unitDir: string; unit: string } {
+    const root = deployment();
+    const unitDir = mkdtempSync(join(tmpdir(), 'appctl-units-'));
+    const unit = 'compose-update';
+    writeFileSync(join(unitDir, `${unit}.path`), '[Path]\n');
+    writeFileSync(join(unitDir, `${unit}.service`), '[Service]\n');
+    return { root, unitDir, unit };
+  }
+
+  it('disables and deletes the units and reloads systemd', async () => {
+    const { root, unitDir, unit } = withRunner();
+    const runCommand = vi.fn(async (_argv: readonly string[], _options?: unknown) => okResult());
+
+    const plan = planUninstall({ deployRoot: root, runner: { unitDir } });
+    expect(plan.runnerUnit).toBe(unit);
+    expect(plan.removes.join('\n')).toContain(`${unit}.path`);
+
+    const result = await runUninstall({
+      deployRoot: root,
+      runCommand,
+      runner: { unitDir, isRoot: true },
+    });
+
+    const calls = runCommand.mock.calls.map((call) => (call[0] as string[]).join(' '));
+    expect(calls).toContain(`systemctl disable --now ${unit}.path`);
+    expect(calls).toContain('systemctl daemon-reload');
+    expect(existsSync(join(unitDir, `${unit}.path`))).toBe(false);
+    expect(existsSync(join(unitDir, `${unit}.service`))).toBe(false);
+    expect(result.warnings.filter((w) => w.includes('update runner'))).toEqual([]);
+  });
+
+  it('a dry run lists the units and changes nothing', async () => {
+    const { root, unitDir, unit } = withRunner();
+    const runCommand = vi.fn(async (_argv: readonly string[], _options?: unknown) => okResult());
+
+    const result = await runUninstall({
+      deployRoot: root,
+      dryRun: true,
+      runCommand,
+      runner: { unitDir, isRoot: true },
+    });
+
+    expect(result.plan.removes.join('\n')).toContain(`${unit}.service`);
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(existsSync(join(unitDir, `${unit}.path`))).toBe(true);
+  });
+
+  it('makes no systemctl call when no runner is installed', async () => {
+    const root = deployment();
+    const unitDir = mkdtempSync(join(tmpdir(), 'appctl-units-'));
+    const runCommand = vi.fn(async (_argv: readonly string[], _options?: unknown) => okResult());
+
+    const result = await runUninstall({ deployRoot: root, runCommand, runner: { unitDir, isRoot: true } });
+
+    expect(result.plan.runnerUnit).toBeUndefined();
+    const calls = runCommand.mock.calls.map((call) => (call[0] as string[])[0]);
+    expect(calls).not.toContain('systemctl');
+  });
+
+  it('warns instead of failing when systemctl cannot run', async () => {
+    const { root, unitDir } = withRunner();
+    const runCommand = vi.fn(async (argv: readonly string[]) => {
+      if (argv[0] === 'systemctl') throw new Error('systemctl: not found');
+      return okResult();
+    });
+
+    const result = await runUninstall({
+      deployRoot: root,
+      runCommand: runCommand as never,
+      runner: { unitDir, isRoot: true },
+    });
+
+    expect(result.removed).toBe(true);
+    expect(result.warnings.some((w) => w.includes('update runner'))).toBe(true);
+  });
+});

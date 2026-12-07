@@ -89,6 +89,7 @@ import {
   type VersionStepResult,
 } from './version-step.js';
 import { writeDeployInfo, type DeployInfoInput } from './deploy-info.js';
+import { ensureSpool, spoolPaths } from './runner/spool.js';
 import { collectHostFacts } from './host-facts.js';
 import { observeProxy, proxyInfoOf } from './run-record.js';
 import {
@@ -345,6 +346,7 @@ async function compose(
   // source as root:root the moment it instantiates the service, and `compose
   // run` does that as thoroughly as `up`.
   mkdirSync(join(context.options.deployRoot, 'deploy-info'), { recursive: true });
+  ensureSpool(spoolPaths(context.options.deployRoot));
   // A network deleted since install (a `docker network prune`) fails `up`
   // with a message about compose, not about the network. See install.ts.
   await ensureStackNetworks(context, extra, groupsOf(context));

@@ -341,6 +341,9 @@ export const mockPermissions = {
   // The alerts slice (#1047). SYSTEM scope, admin only.
   alertsRead: { id: randomUUID(), name: 'alerts:read', description: 'View alert rules, incidents and the firing summary' },
   alertsWrite: { id: randomUUID(), name: 'alerts:write', description: 'Create, edit and delete alert rules; test them; acknowledge incidents' },
+  // The software-update slice (#1232). SYSTEM scope, admin only.
+  softwareUpdateRead: { id: randomUUID(), name: 'software_update:read', description: 'View the deployed version, the latest update check and update runs' },
+  softwareUpdateWrite: { id: randomUUID(), name: 'software_update:write', description: 'Check for updates, update the deployed application and cancel an update' },
   // The user-data slice (#743, PP-9.1). SYSTEM scope, admin only.
   systemFactoryReset: {
     id: randomUUID(),
@@ -730,6 +733,8 @@ export const rolePermissionsMap = {
     mockPermissions.systemWebhooksWrite,
     mockPermissions.alertsRead,
     mockPermissions.alertsWrite,
+    mockPermissions.softwareUpdateRead,
+    mockPermissions.softwareUpdateWrite,
   ],
   contributor: [
     mockPermissions.userSettingsRead,

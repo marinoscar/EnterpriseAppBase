@@ -176,7 +176,8 @@ describeWithDb('platform seed against a migrated scratch database (real Postgres
     // permissions system:factory_reset and orgs:offboard, granted to admin. #1046 and
     // #1047: eight webhooks:* and alerts:* permissions, 12 grants in all.
     // #1183: oauth_clients:read and :write, granted to admin (two more of each).
-    for (const line of ['✓ Seeded 4 roles', '✓ Seeded 61 permissions', '✓ Seeded 79 role-permission mappings', '✓ Seeded default system settings', `✓ Added ${INITIAL_ADMIN} to allowlist`]) {
+    // #1228: software_update:read and :write, granted to admin (two more permissions, two more grants).
+    for (const line of ['✓ Seeded 4 roles', '✓ Seeded 63 permissions', '✓ Seeded 81 role-permission mappings', '✓ Seeded default system settings', `✓ Added ${INITIAL_ADMIN} to allowlist`]) {
       expect(firstRun).toContain(line);
     }
   });

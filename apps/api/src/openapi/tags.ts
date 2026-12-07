@@ -420,6 +420,20 @@ const TAG_GROUPS: AppOpenApiTagGroup[] = [
       },
     ],
   },
+  {
+    // The software-update slice (#1232).
+    name: 'Software Update',
+    tags: [
+      {
+        name: 'Software Update',
+        description:
+          'Update the deployed application (`/api/admin/software-update`). `POST /runs` records a run and hands a signed ' +
+          'request to the host update runner; poll `GET /runs/:id` and `GET /runs/:id/events` (they stay readable in ' +
+          'maintenance mode). One update at a time (`409 SOFTWARE_UPDATE_ACTIVE`). `software_update:read` and ' +
+          '`software_update:write` (Admin only); a personal access token with them works.',
+      },
+    ],
+  },
 ];
 
 // Registered once, at import, in group order: the registry keeps registration

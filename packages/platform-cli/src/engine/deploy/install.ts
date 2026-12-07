@@ -89,6 +89,7 @@ import {
   type VersionStepResult,
 } from './version-step.js';
 import { writeDeployInfo, type DeployInfoInput } from './deploy-info.js';
+import { ensureSpool, spoolPaths } from './runner/spool.js';
 import { collectHostFacts } from './host-facts.js';
 import { observeProxy, proxyInfoOf } from './run-record.js';
 import { metadataFor } from './env-metadata.js';
@@ -464,6 +465,8 @@ export function composeProjectFor(
  */
 function ensureBindSources(deployRoot: string): void {
   mkdirSync(join(deployRoot, 'deploy-info'), { recursive: true });
+  // The API writes update requests here (vps.compose.yml mounts it read-write).
+  ensureSpool(spoolPaths(deployRoot));
 }
 
 function envFilePath(deployRoot: string): string {

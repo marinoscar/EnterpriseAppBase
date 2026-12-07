@@ -64,6 +64,8 @@ const WEBHOOKS_ALERTS_PERMISSIONS = [
   'webhooks:read', 'webhooks:write', 'org_webhooks:read', 'org_webhooks:write', 'system_webhooks:read', 'system_webhooks:write', 'alerts:read', 'alerts:write',
   // The OAuth server's client permissions (#1183, PP-15.5).
   'oauth_clients:read', 'oauth_clients:write',
+  // The software-update slice's permissions (#1232).
+  'software_update:read', 'software_update:write',
 ];
 const SEED_INPUT = platformSeedInputFrom(SEED_SNAPSHOT, {});
 

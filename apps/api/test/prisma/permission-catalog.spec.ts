@@ -115,6 +115,9 @@ const BASELINE_PERMISSIONS = [
   // The OAuth server's client management (#1183, PP-15.5).
   { name: 'oauth_clients:read', description: 'View OAuth clients', scope: 'system' },
   { name: 'oauth_clients:write', description: 'Manage OAuth clients: pre-register, edit, disable, rotate secrets, delete', scope: 'system' },
+  // The software-update slice (#1232).
+  { name: 'software_update:read', description: 'View the deployed version, the latest update check and update runs', scope: 'system' },
+  { name: 'software_update:write', description: 'Check for updates, update the deployed application and cancel an update', scope: 'system' },
 ];
 
 const BASELINE_ROLE_GRANTS: Record<string, string[]> = {
@@ -155,6 +158,8 @@ const BASELINE_ROLE_GRANTS: Record<string, string[]> = {
     'alerts:write',
     'oauth_clients:read',
     'oauth_clients:write',
+    'software_update:read',
+    'software_update:write',
   ],
   contributor: [
     'user_settings:read',
