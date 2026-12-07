@@ -198,6 +198,18 @@ describe('useSoftwareUpdateRunProgress', () => {
     expect(host.requests.length).toBe(count);
   });
 
+  it('keeps each event once when a page of events repeats (#1237)', async () => {
+    const host = hostWith({
+      [`GET ${BASE}/runs/${RUN_ID}`]: run(),
+      [`GET ${BASE}/runs/${RUN_ID}/events`]: { events: [event(1), event(2)], nextAfter: 2, done: false },
+    });
+    const { result } = renderHook(() => useSoftwareUpdateRunProgress(RUN_ID, { intervalMs: 20 }), { wrapper: wrapper(host) });
+    await waitFor(() => expect(host.requests.filter((r) => r.path.includes('/events')).length).toBeGreaterThanOrEqual(4), {
+      timeout: 5000,
+    });
+    expect(result.current.events.map((e) => e.seq)).toEqual([1, 2]);
+  });
+
   it('keeps only the newest events past the log limit', async () => {
     const host = hostWith({
       [`GET ${BASE}/runs/${RUN_ID}`]: run({ status: 'failed', finishedAt: '2026-12-01T10:05:00.000Z' }),
