@@ -196,6 +196,7 @@
     "tui-dashboard-source",
     "tui-framework",
     "tui-menu-tree",
+    "update-runner-install-and-host-lock",
     "user-data-modular-resets",
     "user-data-slice",
     "web-account-signin-switchless",

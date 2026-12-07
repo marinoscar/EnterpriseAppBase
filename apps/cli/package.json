@@ -31,8 +31,8 @@
   },
   "dependencies": {
     "@app/shared": "*",
-    "@marinoscar/platform-cli": "0.1.0-next.44",
-    "@marinoscar/platform-infra": "0.1.0-next.44",
+    "@marinoscar/platform-cli": "0.1.0-next.45",
+    "@marinoscar/platform-infra": "0.1.0-next.45",
     "commander": "^14.0.2",
     "ink": "^7.1.1",
     "react": "^19.2.8"
