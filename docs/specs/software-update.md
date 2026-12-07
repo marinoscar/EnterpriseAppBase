@@ -35,7 +35,7 @@ An administrator updates the deployed application from the admin UI, or with an 
    requests/  --PathExistsGlob--> systemd <project>-update.path
                                        |  starts
                                        v
-                          <project>-update.service (oneshot, root)
+                          <project>-update.service (oneshot, as the deployment's owner)
                           <cli> deploy runner process --root <deployRoot>
                                        |  lock, verify, rename into runs/<runId>/
                                        v
@@ -57,7 +57,7 @@ The spool is the truth while a run is active; the `software_update_runs` row is 
 
 ```
 update-spool/                 0755
-  runner.json                 written by `runner install`: the installed runner (RunnerInfo)
+  runner.json                 written by `runner install`: the installed runner (RunnerInfo, with the `user` it runs as)
   runner.lock                 held by `runner process` (O_EXCL, holder's pid inside)
   check.json                  the latest check result (atomic write)
   requests/                   1777 (sticky, world-writable, like /tmp)
@@ -128,14 +128,20 @@ The runner always runs with `nonInteractive: true`. These never cross the spool 
 
 | Command | Needs root | Does |
 |---|---|---|
-| `install` | yes | Writes `/etc/systemd/system/<project>-update.path` and `.service`, `daemon-reload`, `enable --now <project>-update.path`, writes `runner.json`. Idempotent: run it again after the CLI moves or is upgraded |
+| `install` | yes (the `update-runner` deploy step does it for you, see below) | Writes `/etc/systemd/system/<project>-update.path` and `.service`, `daemon-reload`, `enable --now <project>-update.path`, hands the spool to the runner's user, writes `runner.json`. Idempotent: run it again after the CLI moves or is upgraded; it also migrates a unit an older CLI installed as root |
 | `uninstall` | yes | `disable --now`, `stop`, removes both units and `runner.json`; leaves the spool's runs |
-| `status [--json]` | no | Prints `runner.json`, whether the `.path` unit is active and the latest runs (default 10) |
-| `process` | no (the unit runs it as root) | Drains `requests/`, oldest first |
+| `status [--json]` | no | Prints `runner.json` (including `User`), and, when not installed, the install command that survives sudo, whether the `.path` unit is active and the latest runs (default 10) |
+| `process` | no (the unit runs it as the deployment's owner) | Drains `requests/`, oldest first |
 
 All four take `--root`, `--apps-root` and `--name`, with the same deployment resolution as `update`. `<project>` is the deployment's recorded compose project. `deploy uninstall` removes the units of the deployment it removes, before it deletes the spool. Flags and output: [apps/cli/README.md](../../apps/cli/README.md#the-update-runner).
 
-**The units.** The `.path` unit has `PathExistsGlob=<spool>/requests/*.json` and `Unit=<project>-update.service`. The service is `Type=oneshot`, runs as root with the `PATH` that `install` saw, has no start timeout (an update builds images), and its `ExecStart` is the absolute Node binary, the real path of the CLI entry, and `deploy runner process --root <deployRoot>`. Its journal is `journalctl -u <project>-update.service`.
+**The units.** The `.path` unit has `PathExistsGlob=<spool>/requests/*.json` and `Unit=<project>-update.service`. The service is `Type=oneshot` and runs as the deployment's owner with the `PATH` that `install` saw, has no start timeout (an update builds images), and its `ExecStart` is the absolute Node binary, the real path of the CLI entry, and `deploy runner process --root <deployRoot>`. Its journal is `journalctl -u <project>-update.service`.
+
+**Who the runner runs as.** The owner of `<deployRoot>/repo`, else of `<deployRoot>`: the unit sets `User=`, `Group=` and `Environment=HOME=` to that account and `install` hands the spool to it (`requests/` stays `1777` for the API container). `runner.json` records `user`. An owner of root stays root. Running as root would make git refuse the operator's checkout ("dubious ownership", `CHECK_FAILED`), lack their git credentials and leave root-owned files in it.
+
+**Installed by the deploy.** `deploy install` and `deploy update` end with the built-in step `update-runner` ("Install the update runner", after `renewal`; also in the contract's `UPDATE_STEPS`). It runs even when the revision is unchanged, so a moved CLI is re-recorded. As root it installs in-process; otherwise with `sudo -n env PATH=... <node> <cli> deploy runner install --root <deployRoot>` when passwordless sudo works; otherwise it ends skipped and prints the exact command. It is also skipped with `--skip-update-runner`, without `UPDATE_RUNNER_SECRET` and without `systemctl`. A failure degrades to a skip and never fails the deploy. `--skip-update-runner`, `--no-host-lock` and `--lock-timeout` are CLI-only (`UPDATE_CLI_ONLY_OPTIONS`): the web form does not offer them. The command shown to the operator is `sudo env "PATH=$PATH" <cli> deploy runner install --root <deployRoot>`: a plain `sudo <cli>` fails because sudo's `secure_path` drops the CLI's folder.
+
+**The host-wide deploy lock.** Several apps on one host each have a runner (unit `<project>-update`, own spool, `runner.lock` and secret), but share CPU, disk and the reverse proxy. `deploy install`, `update` and `uninstall` take `<proxyRoot>/deploy.lock` (`{pid, app, command, startedAt}`, created with `O_EXCL`) before their first step and release it in a `finally`. A waiter reports through `onProgress` about every 30 seconds (so the run's log shows it), takes over a lock whose pid is dead (a pid owned by another user counts as alive), and fails after `--lock-timeout <minutes>` (default 60) naming the holder. `--no-host-lock` takes nothing. The lock is re-entrant for the same pid, so the runner's in-process `runUpdate` does not deadlock on its own lock. When the proxy root is not writable the deploy continues without the lock and says so. The runner's per-app `runner.lock` is separate and unchanged.
 
 **`process` loop.**
 
@@ -300,7 +306,7 @@ The slice is `configured` when the spool directory exists and the secret is long
 - `packages/platform-cli/src/engine/deploy/runner/contract-parity.test.ts`: the contract's step ids and titles equal the CLI's `UPDATE_STEP_IDS` and `buildUpdateSteps()`; the form offers only terminal-UI options (plus `skipRenewal`, `skipOAuthCheck`, `maintenance`) with the same labels; no CLI-only option is offered.
 - `request.test.ts`, `process.test.ts`: every verdict (`NO_SECRET`, `INVALID_REQUEST`, `INVALID_SIGNATURE`, `EXPIRED`, `REPLAY`), an unsigned file cannot claim a run id, the lock and its stale-pid handling, retention, cancel and the rollback plan.
 - `hooks.test.ts`: status and event files for every hook, redaction and clipping.
-- `install.test.ts`: the unit files, idempotent install, uninstall; `uninstall.test.ts`: `deploy uninstall` removes the runner's units.
+- `install.test.ts`: the unit files, idempotent install, the runs-as user and spool ownership, uninstall; `ensure.test.ts`: every branch of the `update-runner` step (root, sudo, no sudo, skips); `host-lock.test.ts`: wait, stale takeover, timeout, re-entrancy, opt-out; `uninstall.test.ts`: `deploy uninstall` removes the runner's units.
 - `packages/platform-api/test/software-update/signing.spec.ts`: the API's signature matches a pinned vector the runner produces, and the envelope passes the runner's strict schema.
 - `packages/platform-api/test/software-update/{service,prepare.handler,reconciler,events,controller}.spec.ts`: the 409 and 400 answers, the hand-off order and the cancel race, every reconciler mapping including `lost` and the pickup timeout, the events cursor.
 - `apps/api/test/software-update/software-update-active-index.db.spec.ts`: the partial unique index on a real database; exactly one of two concurrent active inserts wins.
@@ -313,6 +319,9 @@ The slice is `configured` when the spool directory exists and the secret is long
 
 - **A host runner, not a call from the API.** The update recreates the API container and needs the host's git credentials, Docker and proxy. Rejected: running `runUpdate` in the API (dies with the container, needs the Docker socket and credentials inside it); giving the stack-agent sidecar the job (it is deliberately limited to the telemetry containers).
 - **A spool of files, not a socket or an HTTP call.** Files survive both processes restarting, need no listener on the host, and let the runner and the API be started and stopped independently. The cost is polling, which the reconciler and the UI already do.
+- **Installed by the deploy, never failing it.** A fresh server is ready for in-app updates without a separate step. Rejected: installing only as root (the usual operator is a non-root docker-group user); failing the deploy without privilege.
+- **A host lock, not a proxy-only lock.** Parallel builds are the bigger risk on a small VPS. Rejected: locking only the proxy steps; `flock(1)` (needs util-linux; `O_EXCL` plus pid works across users).
+- **Run as the owner, not root.** Git refuses a checkout another user owns and the operator's credentials are not root's.
 - **A signature, not file permissions, is the gate.** The API container's user is not the CLI's, so `requests/` is world-writable and sticky. A forged or edited request does nothing: the HMAC key lives only in `.env`, which the spool never holds. The signature is over canonical JSON so key order cannot matter, and the request carries `issuedAt` and a single-use `runId` so a copied request cannot be replayed.
 - **A strict allowlist.** The request is a ref, a version and eight booleans. Rejected: passing argv or a flag list through (a compromised API could then pick `--allow-superuser` or a credential flag).
 - **One active run by index, not by check.** A pre-check races; the unique index cannot.
@@ -330,7 +339,7 @@ npm run test:run --workspace=web -- settingsCards SoftwareUpdatePage            
 npm run openapi:dump                                                                                 # the eight routes appear under Software Update
 ```
 
-By hand on a VPS deployment: after `sudo <cli> deploy runner install`, `<cli> deploy runner status` shows the unit `active`. In `/admin/settings/software-update` press Check for updates and observe the commits-behind line. Start an update with a ref the deployment already runs and `Rebuild even when nothing moved` off: the steps list, the log streams, and the run ends `succeeded` with `changed: false`. `GET /api/admin/software-update/runs/<id>` with an admin PAT returns the same run. The full operator procedure is the [runbook](../runbooks/software-update.md).
+By hand on a VPS deployment: after `deploy install` or `deploy update` (or `sudo env "PATH=$PATH" <cli> deploy runner install`), `<cli> deploy runner status` shows the unit `active` and the `User` it runs as. In `/admin/settings/software-update` press Check for updates and observe the commits-behind line. Start an update with a ref the deployment already runs and `Rebuild even when nothing moved` off: the steps list, the log streams, and the run ends `succeeded` with `changed: false`. `GET /api/admin/software-update/runs/<id>` with an admin PAT returns the same run. The full operator procedure is the [runbook](../runbooks/software-update.md).
 
 ## History
 

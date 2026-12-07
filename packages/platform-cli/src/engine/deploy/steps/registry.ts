@@ -64,6 +64,7 @@ export const INSTALL_STEP_IDS = Object.freeze([
   'proxy-bootstrap',
   'publish',
   'renewal',
+  'update-runner',
   'verify',
   'publish-version',
 ] as const);
@@ -92,6 +93,7 @@ export const UPDATE_STEP_IDS = Object.freeze([
   'deploy-info',
   'publish',
   'renewal',
+  'update-runner',
   'verify',
   'publish-version',
 ] as const);

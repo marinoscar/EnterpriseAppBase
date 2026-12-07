@@ -44,6 +44,7 @@ describe('the update pipeline', () => {
       'deploy-info',
       'publish',
       'renewal',
+      'update-runner',
       'verify',
       'publish-version',
     ]);
@@ -90,6 +91,10 @@ describe('the update pipeline', () => {
         'already up to date',
       );
     }
+  });
+
+  it('refreshes the update runner even when the revision has not moved', () => {
+    expect(skipReason('update-runner', { unchanged: true, options: {}, state: {} })).toBeUndefined();
   });
 
   it('checks the nginx config even when the revision has not moved', () => {

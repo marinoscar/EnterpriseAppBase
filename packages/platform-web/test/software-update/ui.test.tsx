@@ -47,8 +47,20 @@ describe('SoftwareUpdatePage: overview', () => {
     expect(screen.getByText('abcdef1')).toBeInTheDocument();
     expect(screen.getByText('main')).toBeInTheDocument();
     expect(screen.getByText('Runner installed')).toBeInTheDocument();
+    expect(screen.queryByText(/runs as/)).toBeNull();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Update…' })).toBeEnabled());
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
+  });
+
+  it('shows the account the runner runs as when runner.json records it', async () => {
+    const { runner } = status();
+    const withUser = { ...runner, info: runner.info ? { ...runner.info, user: 'deployer' } : undefined };
+    renderWith(
+      hostWith(basics({ [`GET ${BASE}`]: status({ runner: withUser }) })),
+      <SoftwareUpdatePage statusPollMs={0} />,
+    );
+    expect(await screen.findByText('Runner installed')).toBeInTheDocument();
+    expect(screen.getByText('runs as deployer')).toBeInTheDocument();
   });
 
   it('is read-only without software_update:write', async () => {
@@ -66,7 +78,9 @@ describe('SoftwareUpdatePage: overview', () => {
     );
     expect(await screen.findByText('The host update runner is not installed')).toBeInTheDocument();
     expect(screen.getByText('Runner not installed')).toBeInTheDocument();
-    expect(screen.getByText('sudo appctl deploy runner install')).toBeInTheDocument();
+    expect(screen.getByText('sudo env "PATH=$PATH" appctl deploy runner install')).toBeInTheDocument();
+    expect(screen.getByText(/from the deployment folder/)).toBeInTheDocument();
+    expect(screen.queryByText(/runs as/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy the install command' })).toBeInTheDocument();
     expect(screen.getByText(/runner\.json is missing\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update…' })).toBeDisabled();

@@ -40,7 +40,12 @@ export interface DeployStep<C> {
   title: string;
   /** Skipped, with this reason, when it returns a string. */
   skip?: ((context: C) => string | undefined) | undefined;
-  run(context: C): Promise<void>;
+  /**
+   * Runs the step. Resolving `{ skipped: reason }` ends it as SKIPPED with that
+   * reason (for a decision only `run` can make, such as one that needs to probe
+   * the host); it is not recorded as completed, so `--resume` tries it again.
+   */
+  run(context: C): Promise<void | { skipped: string }>;
 }
 
 export interface PipelineResult {
@@ -99,8 +104,12 @@ export async function runPipeline<C extends StepContext>(
       total: steps.length,
     });
 
+    let lateSkip: string | undefined;
     try {
-      await step.run(context);
+      const outcome = await step.run(context);
+      if (outcome !== undefined && typeof outcome === 'object' && typeof outcome.skipped === 'string') {
+        lateSkip = outcome.skipped;
+      }
     } catch (error) {
       const failed: StepResult = {
         id: step.id,
@@ -114,6 +123,20 @@ export async function runPipeline<C extends StepContext>(
       // Stop here. Continuing past a failed step is how a deployment ends up
       // half-applied and harder to reason about than one that stopped.
       return { steps: results, completed, failed };
+    }
+
+    if (lateSkip !== undefined) {
+      const skipped: StepResult = {
+        id: step.id,
+        title: step.title,
+        outcome: 'skipped',
+        durationMs: Date.now() - startedAt,
+        detail: lateSkip,
+      };
+      results.push(skipped);
+      context.journal.line(`- ${step.title}: ${lateSkip}`);
+      context.hooks?.onStepResult?.(skipped);
+      continue;
     }
 
     const result: StepResult = {

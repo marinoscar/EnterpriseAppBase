@@ -135,3 +135,18 @@ describe('runPipeline', () => {
     expect(ctx.journal.lines.some((line) => line.startsWith('step:a'))).toBe(true);
   });
 });
+
+describe('a step that ends itself as skipped', () => {
+  it('records the reason and does not count the step as completed', async () => {
+    const lines: string[] = [];
+    const results: string[] = [];
+    const out = await runPipeline(
+      [{ id: 'a', title: 'A', run: async () => ({ skipped: 'needs root' }) }],
+      { journal: { step: () => undefined, line: (l: string) => void lines.push(l) } as never, hooks: { onStepResult: (r) => void results.push(`${r.outcome}:${r.detail}`) }, completed: new Set() },
+    );
+    expect(out.steps[0]).toMatchObject({ outcome: 'skipped', detail: 'needs root' });
+    expect(out.completed).toEqual([]);
+    expect(results).toEqual(['skipped:needs root']);
+    expect(lines.join()).toContain('needs root');
+  });
+});

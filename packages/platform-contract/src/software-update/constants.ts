@@ -52,6 +52,7 @@ export const UPDATE_STEPS: readonly UpdateStepInfo[] = [
   { id: 'deploy-info', title: 'Record what was deployed' },
   { id: 'publish', title: 'Refresh the vhost and certificate' },
   { id: 'renewal', title: 'Schedule certificate renewal' },
+  { id: 'update-runner', title: 'Install the update runner' },
   { id: 'verify', title: 'Verify the deployment' },
   { id: 'publish-version', title: 'Publish the release version' },
 ];
@@ -179,6 +180,9 @@ export const UPDATE_CLI_ONLY_OPTIONS = [
   'adminUser',
   'appDbUser',
   'staging',
+  'skipUpdateRunner',
+  'noHostLock',
+  'lockTimeout',
 ] as const;
 
 /**

@@ -125,6 +125,7 @@ is passed.
 | `proxy-bootstrap` | Create the shared proxy if absent (asks, or `--bootstrap-proxy`) |
 | `publish` | Render the vhost, issue the certificate, validate, reload (`--skip-proxy` to skip) |
 | `renewal` | Schedule renewal unless something already owns it (`--skip-renewal`) |
+| `update-runner` | Install or refresh the host update runner (`--skip-update-runner`; skipped with the exact command when it needs root and sudo is not passwordless; see [software-update.md](software-update.md#25-the-runner-cli-deploy-runner)) |
 | `verify` | Containers, local ready and frontend, pending migrations (`prisma migrate status`), external HTTPS, OAuth smoke |
 | `publish-version` | Push the version commit (last; a failed push is a warning) |
 
@@ -138,7 +139,9 @@ ran.
 new revision's files and the healed `.env`, before `database-role` and every other
 step that can touch a container), `ensure-database`, `version`,
 `build`, `migrate`, `seed`, `restart`, `edge-config`, `health`, `deploy-info`,
-`publish`, `renewal`, `verify`, `publish-version`.
+`publish`, `renewal`, `update-runner`, `verify`, `publish-version`.
+
+`install`, `update` and `uninstall` take one host-wide lock, `<proxyRoot>/deploy.lock`, before their first step (`--lock-timeout <minutes>`, `--no-host-lock`); see [software-update.md](software-update.md#25-the-runner-cli-deploy-runner).
 
 - `fetch` compares the ref's SHA with the recorded `commitSha`. Unchanged and
   no `--force`: report "up to date" and do nothing, except `edge-config`.

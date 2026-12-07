@@ -152,10 +152,18 @@ function CheckSummary({ result }: { result: CheckResult }): ReactElement {
 function RunnerChip({ runner }: { runner: SoftwareUpdateStatus['runner'] }): ReactElement {
   if (runner.installed) {
     const info = runner.info;
+    const user = info?.user;
     return (
-      <Tooltip title={info ? `${info.cliName} ${info.cliVersion}, installed ${when(info.installedAt)}` : 'Installed'}>
-        <Chip size="small" color="success" variant="outlined" label="Runner installed" />
-      </Tooltip>
+      <>
+        <Tooltip title={info ? `${info.cliName} ${info.cliVersion}, installed ${when(info.installedAt)}` : 'Installed'}>
+          <Chip size="small" color="success" variant="outlined" label="Runner installed" />
+        </Tooltip>
+        {user ? (
+          <Typography variant="caption" color="text.secondary">
+            runs as {user}
+          </Typography>
+        ) : null}
+      </>
     );
   }
   return <Chip size="small" color="warning" variant="outlined" label="Runner not installed" />;
@@ -331,11 +339,16 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
                 <Stack spacing={1}>
                   <Typography variant="body2">
                     The application cannot update itself from inside its container: a small runner on the host does the work.
-                    Install it once on the server:
+                    Install it once on the server, from the deployment folder (for example /opt/infra/apps/&lt;app&gt;), as the
+                    user who deploys:
                   </Typography>
-                  <CopyableText text={`sudo ${cliName} deploy runner install`} label="Copy the install command" />
+                  <CopyableText
+                    text={`sudo env "PATH=$PATH" ${cliName} deploy runner install`}
+                    label="Copy the install command"
+                  />
                   <Typography variant="caption" color="text.secondary">
-                    Use your application’s own CLI name if it is not {cliName}.
+                    <code>deploy install</code> and <code>deploy update</code> install it automatically when they can use sudo
+                    without a password. Use your application’s own CLI name if it is not {cliName}.
                     {status.runner.problem ? ` ${status.runner.problem}` : ''}
                   </Typography>
                 </Stack>

@@ -1956,7 +1956,7 @@ Other facts:
 
 ## 20. The update runner trust boundary
 
-The admin UI and an admin token can update the deployed application, which runs `deploy update` as root on the host. The API does not run it: it asks a host runner through a spool directory. The boundary is between the API container and that runner. Design and protocol: [specs/software-update.md](specs/software-update.md); operators: [runbooks/software-update.md](runbooks/software-update.md).
+The admin UI and an admin token can update the deployed application, which runs `deploy update` on the host as the deployment's owner (the user who owns the checkout; root only when root owns it). The API does not run it: it asks a host runner through a spool directory. The boundary is between the API container and that runner. Design and protocol: [specs/software-update.md](specs/software-update.md); operators: [runbooks/software-update.md](runbooks/software-update.md).
 
 - **The only writable host mount.** The API container writes `<deployRoot>/update-spool/requests/` (mode `1777`, because the container's user is not the CLI's). It reads everything else in the spool. The deploy-info mount stays read-only.
 - **The signature is the gate, not the file mode.** Every request is an HMAC-SHA256 over canonical JSON under `UPDATE_RUNNER_SECRET`. The secret lives only in the deployment's `.env` (and the API's environment); the spool never holds a copy, so a local user who can drop a file in `requests/` cannot sign one. The runner compares in constant time, enforces a strict schema, a 15-minute `issuedAt` window and single use of a run id, deletes every request it reads, and records a refusal (`INVALID_SIGNATURE`, `INVALID_REQUEST`, `EXPIRED`, `REPLAY`, `NO_SECRET`) without running anything.

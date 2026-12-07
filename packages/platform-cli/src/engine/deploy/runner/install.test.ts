@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommandResult } from '../executor.js';
 import { makeDeployment } from '../testing/runner-fixtures.js';
 
-import { installRunner, quoteExecArg, readRunnerInfo, renderRunnerUnits, uninstallRunner } from './install.js';
+import { runnerInfoSchema } from '@marinoscar/platform-contract/software-update';
+
+import { installRunner, quoteExecArg, readRunnerInfo, renderRunnerUnits, resolveRunnerAccount, uninstallRunner } from './install.js';
 
 const ok: CommandResult = { argv: [], cwd: '/', exitCode: 0, stdout: '', stderr: '', durationMs: 0, timedOut: false };
 
@@ -103,5 +105,44 @@ describe('unit rendering', () => {
     expect(quoteExecArg('50%')).toBe('"50%%"');
     const { service } = renderRunnerUnits({ unitName: 'u', description: 'd', nodePath: '/n', scriptPath: '/s', deployRoot: '/with space', requestsGlob: '/g/*.json', pathEnv: '/bin' });
     expect(service).toContain('--root "/with space"');
+  });
+});
+
+describe('the runner runs as the deployment owner (#1241)', () => {
+  const account = { name: 'op', group: 'opgrp', home: '/home/op', uid: 1001, gid: 1002 };
+
+  it('renders User, Group and HOME only for a non-root owner', () => {
+    const input = { unitName: 'u', description: 'd', nodePath: '/n', scriptPath: '/s', deployRoot: '/r', requestsGlob: '/r/*.json', pathEnv: '/bin' };
+    const withUser = renderRunnerUnits({ ...input, account }).service;
+    expect(withUser).toContain('User=op');
+    expect(withUser).toContain('Group=opgrp');
+    expect(withUser).toContain('Environment="HOME=/home/op"');
+    expect(withUser).toContain('Environment="PATH=/bin"');
+    expect(renderRunnerUnits(input).service).not.toContain('User=');
+  });
+
+  it('resolves the owner of repo, then deployRoot; root stays root', () => {
+    const lookupUser = () => account;
+    expect(resolveRunnerAccount('/d', { statOwner: (p) => (p === '/d/repo' ? { uid: 1001, gid: 1002 } : undefined), lookupUser })).toEqual(account);
+    expect(resolveRunnerAccount('/d', { statOwner: (p) => (p === '/d' ? { uid: 1001, gid: 1002 } : undefined), lookupUser })).toEqual(account);
+    expect(resolveRunnerAccount('/d', { statOwner: () => ({ uid: 0, gid: 0 }), lookupUser })).toBeUndefined();
+  });
+
+  it('installs the user into the unit and runner.json and chowns the spool', async () => {
+    const { deployRoot, unitDir, common } = setup();
+    const chown = vi.fn();
+    const info = await installRunner({ ...common, statOwner: () => ({ uid: 1001, gid: 1002 }), lookupUser: () => account, chown });
+    expect(info.user).toBe('op');
+    expect(readFileSync(join(unitDir, 'compose-update.service'), 'utf8')).toContain('User=op');
+    const chowned = chown.mock.calls.map((call) => call[0]);
+    const spool = join(deployRoot, 'update-spool');
+    expect(chowned).toEqual(expect.arrayContaining([spool, join(spool, 'requests'), join(spool, 'runs'), join(spool, 'runner.json'), join(spool, 'runner.lock')]));
+    expect(chown.mock.calls.every((call) => call[1] === 1001 && call[2] === 1002)).toBe(true);
+  });
+
+  it('accepts an old runner.json without a user', () => {
+    const old = { v: 1, cliName: 'a', cliVersion: '1', cliPath: '/c', nodePath: '/n', deployRoot: '/d', unitName: 'u', installedAt: '2026-01-01T00:00:00.000Z' };
+    expect(runnerInfoSchema.safeParse(old).success).toBe(true);
+    expect(runnerInfoSchema.safeParse({ ...old, user: 'op' }).success).toBe(true);
   });
 });

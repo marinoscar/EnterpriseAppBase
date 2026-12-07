@@ -48,6 +48,7 @@ import {
 } from './proxy.js';
 import { readRunnerInfo, runnerUnitName, SYSTEMD_UNIT_DIR, uninstallRunner } from './runner/install.js';
 import { spoolPaths } from './runner/spool.js';
+import { acquireHostLock, proxyRootOfDeployment } from './host-lock.js';
 import { readState, deployStatePath } from './state.js';
 
 export interface UninstallOptions {
@@ -67,6 +68,10 @@ export interface UninstallOptions {
   confirmBucket?: string | undefined;
   /** Report what would happen and change nothing. */
   dryRun?: boolean | undefined;
+  /** `--no-host-lock`: do not take the host-wide deploy lock. */
+  noHostLock?: boolean | undefined;
+  /** `--lock-timeout <minutes>`: how long to wait for the host lock. Default 60. */
+  lockTimeoutMinutes?: number | undefined;
   runCommand?: typeof defaultRunCommand | undefined;
   hooks?: DeployHooks | undefined;
   /** Test seams for the update runner's systemd units (see `deploy runner install`). */
@@ -295,6 +300,22 @@ async function purgeStorage(args: {
 }
 
 export async function runUninstall(options: UninstallOptions): Promise<UninstallResult> {
+  // A dry run changes nothing, so it waits for nobody (#1240).
+  const release = await acquireHostLock({
+    proxyRoot: options.proxyRoot ?? proxyRootOfDeployment(options.deployRoot),
+    command: 'uninstall',
+    disabled: options.noHostLock === true || options.dryRun === true,
+    ...(options.lockTimeoutMinutes === undefined ? {} : { timeoutMinutes: options.lockTimeoutMinutes }),
+    ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
+  });
+  try {
+    return await runUninstallLocked(options);
+  } finally {
+    release();
+  }
+}
+
+async function runUninstallLocked(options: UninstallOptions): Promise<UninstallResult> {
   const plan = planUninstall(options);
   const runCommand = options.runCommand ?? defaultRunCommand;
   const warnings: string[] = [];

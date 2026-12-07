@@ -4,6 +4,7 @@ import { runnerRunStatusSchema, type RunnerRunStatus } from '@marinoscar/platfor
 
 import { runCommand as realRunCommand } from '../executor.js';
 
+import { runnerInstallCommand } from './ensure.js';
 import { installRunner, readRunnerInfo, uninstallRunner, type RunnerInstallOptions } from './install.js';
 import { processSpool, type ProcessOptions } from './process.js';
 import { listRunDirs, readJsonFile, spoolPaths } from './spool.js';
@@ -88,12 +89,15 @@ export async function runRunnerStatus(
   if (options.json === true) {
     io.stdout.write(`${JSON.stringify(report)}\n`);
   } else if (installed === null) {
-    io.stderr.write('The update runner is not installed.\n');
+    io.stderr.write(
+      `The update runner is not installed. Install it (sudo's PATH drops the CLI's folder, so pass yours through):\n  ${runnerInstallCommand({ deployRoot: options.deployRoot })}\n`,
+    );
   } else {
     io.stderr.write(
       [
         `Unit      ${installed.unitName}.path (${pathActive === null ? 'unknown' : pathActive ? 'active' : 'inactive'})`,
         `CLI       ${installed.cliName} ${installed.cliVersion}`,
+        `User      ${installed.user ?? 'root'}`,
         `Installed ${installed.installedAt}`,
         runs.length === 0 ? 'No runs yet.' : 'Runs:',
         ...runs.map((run) => `  ${run.startedAt}  ${run.kind.padEnd(6)} ${run.state.padEnd(9)} ${run.runId}`),
