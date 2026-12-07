@@ -1,6 +1,6 @@
 // The software-update slice: update the deployed app from Administration or the
 // API (`/api/admin/software-update`). The API only records the request and
-// verifies the result; the host runner (`<cli> update runner`, installed by the
+// verifies the result; the host runner (`<cli> deploy runner`, installed by the
 // CLI) does the work on the host. Admin page: `/admin/settings/software-update`.
 // Optionally takes a database backup first, when the db-backup slice is on.
 import type { ApiSlice } from '../slices/slice';
