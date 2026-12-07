@@ -231,6 +231,18 @@ describe('SoftwareUpdatePage: starting an update', () => {
 });
 
 describe('SoftwareUpdateRunView', () => {
+  it('shows a line once when the server repeats the same page of events (#1237)', async () => {
+    const host = hostWith({
+      [`GET ${BASE}/runs/${RUN_ID}`]: run(),
+      [`GET ${BASE}/runs/${RUN_ID}/events`]: { events: [event(1, { message: 'Pulling main' })], nextAfter: 1, done: false },
+    });
+    renderWith(host, <SoftwareUpdateRunView runId={RUN_ID} canWrite pollIntervalMs={20} />);
+    const eventReads = () => host.requests.filter((r) => r.path.includes('/events')).length;
+    await waitFor(() => expect(eventReads()).toBeGreaterThanOrEqual(4), { timeout: 5000 });
+    const log = screen.getByRole('log', { name: 'Update log' });
+    expect(within(log).getAllByText('Pulling main')).toHaveLength(1);
+  });
+
   it('draws each step with its state, the progress text and the log', async () => {
     renderWith(
       hostWith({

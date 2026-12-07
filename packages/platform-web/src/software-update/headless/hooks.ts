@@ -459,10 +459,17 @@ export function useSoftwareUpdateRunProgress(
 
       // Drain the cursor: a page at the limit means more are waiting.
       const fresh: RunnerEvent[] = [];
+      let high = current.after;
       for (let page = 0; page < 4; page += 1) {
         const answer = await api.getEvents(id, { after: current.after });
         if (!mounted() || cursor.current.runId !== id) return;
-        fresh.push(...answer.events);
+        // A repeated page (a retry after a reconnect, an older runner) never shows a line twice.
+        for (const event of answer.events) {
+          if (event.seq > high) {
+            fresh.push(event);
+            high = event.seq;
+          }
+        }
         current.after = Math.max(current.after, answer.nextAfter);
         current.eventsDone = answer.done;
         if (answer.done || answer.events.length < EVENTS_PAGE_MAX) break;
