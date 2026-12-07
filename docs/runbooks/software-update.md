@@ -2,21 +2,33 @@
 
 > **Audience:** operators · **Spec:** [software-update.md](../specs/software-update.md) · **Admin UI:** `/admin/settings/software-update` · **Permission:** `software_update:read` and `software_update:write` (the `admin` role)
 
-Use this to turn on updates from the admin UI and the API, run one, and recover when a run goes wrong. Setup is one-off and needs a shell on the server: you install a systemd runner that applies update requests. After that an administrator updates from the browser or with an admin personal access token. The runner runs the same `deploy update` as the terminal, as root, on the host.
+Use this to turn on updates from the admin UI and the API, run one, and recover when a run goes wrong. Setup is one-off and needs a shell on the server: you install a systemd runner that applies update requests. After that an administrator updates from the browser or with an admin personal access token. The runner runs the same `deploy update` as the terminal, on the host, as the user who owns the deployment.
 
 ## 1. Before you start
 
 - The deployment was installed with `<cli> deploy install` (a VPS deployment). A hand-built stack has no spool and no runner.
-- You have root (`sudo`) on the server. `<cli>` is the app's CLI (`appctl` in the reference app).
+- You have a shell on the server. Root or passwordless sudo is only needed if you install the runner by hand ([section 2](#2-install-the-runner)). `<cli>` is the app's CLI (`appctl` in the reference app).
 - Run **one** `<cli> deploy update` with the CLI version that ships this feature. It generates `UPDATE_RUNNER_SECRET` in the deployment's `.env` and recreates the stack with the spool mounted into `api` at `/app/update-spool`. Until then the admin page says updates are not configured.
 - Back up first if you do not rely on the in-app backup: the update runs migrations. Backup first is on by default in the UI when a backup can be taken ([db-backup](../specs/database-backup.md)).
 
 ## 2. Install the runner
 
-1. On the server, install it. It writes the systemd units and starts watching the spool:
+`deploy install` and `deploy update` install or refresh the runner themselves, in the built-in `update-runner` step ("Install the update runner", after `renewal`). It runs even when the revision is unchanged, so a moved or upgraded CLI is picked up. How it installs:
+
+| Where the deploy runs | What the step does |
+|---|---|
+| As root | Installs in-process |
+| As another user with passwordless sudo (`sudo -n true` works) | Runs `sudo -n env PATH=... <node> <cli> deploy runner install --root <deployRoot>` with absolute paths |
+| As another user, no passwordless sudo | Ends **skipped** and prints the exact command; the deploy still succeeds |
+
+The step is also skipped with `--skip-update-runner`, when the deployment has no `UPDATE_RUNNER_SECRET`, or when `systemctl` is not on `PATH`. A failure to install never fails the deploy.
+
+If the step was skipped, or you want to install by hand:
+
+1. Run the command from the step's output, or from the admin page. Use `env "PATH=$PATH"`: sudo's `secure_path` drops the folder holding the CLI and an nvm Node, so a plain `sudo <cli> ...` fails with `command not found`.
 
    ```bash
-   sudo <cli> deploy runner install --root /opt/infra/apps/<app-name>
+   sudo env "PATH=$PATH" <cli> deploy runner install --root /opt/infra/apps/<app-name>
    ```
 
    `--root` (or `--name <app>`) is the same deployment selector `deploy update` takes. Expect `Installed <project>-update.path: requests under .../update-spool/requests now start ...`.
@@ -27,10 +39,12 @@ Use this to turn on updates from the admin UI and the API, run one, and recover 
    systemctl status <project>-update.path
    ```
 
-   Expect `Unit <project>-update.path (active)` and the CLI name and version. `<project>` is the deployment's compose project.
-3. Open `/admin/settings/software-update`. The runner chip reads **Installed**. If it reads **Not installed**, the API cannot see `runner.json` in the spool; see [Troubleshooting](#9-troubleshooting).
+   Expect `Unit <project>-update.path (active)`, `User <name>` and the CLI name and version. `<project>` is the deployment's compose project.
+3. Open `/admin/settings/software-update`. The runner chip reads **Installed** and, beside it, "runs as <user>". If it reads **Not installed**, the API cannot see `runner.json` in the spool; see [Troubleshooting](#10-troubleshooting).
 
-Run `runner install` again after the CLI is moved or upgraded: the unit records the absolute path of the CLI it was installed from.
+**Who the runner runs as.** The service runs as the deployment's owner: the owner of `<deployRoot>/repo`, else of `<deployRoot>`. It sets `User=`, `Group=` and `HOME` to that account, and hands the spool to it (`requests/` stays sticky and world-writable for the API container). When the owner is root, it stays root. Running as the owner means git accepts the checkout, uses the operator's credentials and leaves no root-owned files.
+
+A runner installed by an older CLI runs as root. Re-run the install (or any `deploy update`) to migrate it.
 
 ## 3. Check for updates
 
@@ -97,17 +111,34 @@ The runner needs no restart.
 ## 8. Uninstall the runner
 
 ```bash
-sudo <cli> deploy runner uninstall --root /opt/infra/apps/<app-name>
+sudo env "PATH=$PATH" <cli> deploy runner uninstall --root /opt/infra/apps/<app-name>
 ```
 
 It disables and removes both units and `runner.json`, and leaves the spool's run folders. The admin page then reads **Not installed** and refuses to start updates. `<cli> deploy uninstall` removes the units of the deployment it removes.
 
-## 9. Troubleshooting
+## 9. Several apps on one host
+
+Each app has its own runner: unit `<compose project>-update`, its own spool, `runner.lock` and secret. Runners never collide with each other. What the apps share is the CPU, the disk and the reverse proxy, so `deploy install`, `deploy update` and `deploy uninstall` take one **host-wide deploy lock**, `<proxyRoot>/deploy.lock` (default `/opt/infra/proxy`), before their first step and release it when they end.
+
+- A second deploy waits. About every 30 seconds it prints "Waiting for <app> <command> (pid N, started ...) to finish"; the admin page's log shows the same line.
+- A lock whose pid is dead is stale and is taken over. A pid owned by another user counts as alive.
+- The wait ends after `--lock-timeout <minutes>` (default 60). The deploy then fails and names the holder.
+- `--no-host-lock` takes no lock. Use it only when you know no other deploy runs.
+- The runner's own deploys are covered: it calls `deploy update` in-process, which reuses the lock.
+- If the proxy root is not writable, the deploy continues without the lock and says so.
+
+To see the holder: `cat /opt/infra/proxy/deploy.lock` (`pid`, `app`, `command`, `startedAt`).
+
+## 10. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | Page says updates are not configured; `409 NOT_CONFIGURED` | The API has no spool mount or `UPDATE_RUNNER_SECRET` shorter than 32 characters | Run one `<cli> deploy update` with the current CLI; check `UPDATE_RUNNER_SECRET` in `.env` and recreate `api` |
 | `409 RUNNER_NOT_INSTALLED`, chip "Not installed" | No `runner.json` in the spool | [Install the runner](#2-install-the-runner) |
+| `sudo: <cli>: command not found` | sudo's `secure_path` drops the CLI's folder | Use `sudo env "PATH=$PATH" <cli> deploy runner install --root <dir>` |
+| `update-runner` step skipped, "needs root" | Not root and no passwordless sudo | Run the command the step printed |
+| Check fails with `CHECK_FAILED` and git says "dubious ownership" | A runner installed by an older CLI runs as root, and the checkout belongs to you | Re-run `sudo env "PATH=$PATH" <cli> deploy runner install --root <dir>` (or any `deploy update`); `runner status` then shows `User <you>` |
+| "Waiting for <app> <command>" for a long time | Another deploy on the host holds `deploy.lock` | Wait, or see [Several apps on one host](#9-several-apps-on-one-host) |
 | `409 SOFTWARE_UPDATE_ACTIVE` | A run is queued or running; `details.activeRunId` names it | Wait, or cancel it |
 | `409 SOFTWARE_UPDATE_RUN_FINISHED` | Cancel on a finished run | None |
 | `400` on start | Wrong confirmation (must be exactly `UPDATE`), unsafe ref, bad version, or both `appVersion` and `noVersionBump` | Fix the body |
@@ -122,10 +153,10 @@ It disables and removes both units and `runner.json`, and leaves the spool's run
 | `RUNNER_LOST` | No heartbeat for 10 minutes | [Recover](#7-recover) |
 | Log lines stop while the page says "restarting" | The API container is being recreated | Wait; the page and a polling client reconnect |
 
-## 10. Summary checklist
+## 11. Summary checklist
 
 - [ ] One `deploy update` with the current CLI has generated `UPDATE_RUNNER_SECRET` and mounted the spool
-- [ ] `sudo <cli> deploy runner install` done; `deploy runner status` shows the unit active
+- [ ] The runner is installed (the `update-runner` step, or `sudo env "PATH=$PATH" <cli> deploy runner install`); `deploy runner status` shows the unit active and the user
 - [ ] The admin page shows **Installed**; **Check for updates** completes
 - [ ] A backup can be taken, or backup first is deliberately off
 - [ ] Update started from the UI or the API; ended `succeeded`

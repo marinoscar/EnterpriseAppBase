@@ -527,6 +527,11 @@ Options:
   --skip-renewal           Do not schedule certificate renewal
   --skip-oauth-check       Do not verify the Google OAuth credentials with
                            Google
+  --skip-update-runner     Do not install or refresh the host update runner
+  --no-host-lock           Do not take the host-wide deploy lock (other
+                           deploys may overlap)
+  --lock-timeout <minutes> Minutes to wait for another deploy on this host
+                           to finish (default: 60)
   --no-cache               Rebuild images without the layer cache
   --force                  Discard uncommitted changes in the checkout
   --staging                Use Let's Encrypt staging while working out the
@@ -664,6 +669,11 @@ Options:
                            end (never journaled)
   --skip-renewal           Do not schedule certificate renewal
   --skip-oauth-check       Do not run the post-deploy OAuth sign-in smoke
+  --skip-update-runner     Do not install or refresh the host update runner
+  --no-host-lock           Do not take the host-wide deploy lock (other
+                           deploys may overlap)
+  --lock-timeout <minutes> Minutes to wait for another deploy on this host
+                           to finish (default: 60)
   --proxy-container <name> The proxy container's name (default: "proxy-nginx")
   --proxy-mode <mode>      "container" or "host"; skips runtime detection
   --app-version <version>  Release version to deploy (default: a patch bump
@@ -779,14 +789,18 @@ Options:
 The admin page `/admin/settings/software-update` (and an admin token on `/api/admin/software-update`) updates the deployment without a shell. The API drops a signed request into `<root>/update-spool/`; a systemd path unit starts `appctl deploy runner process`, which runs the same update as `appctl deploy update`. Setup, use and recovery: [`docs/runbooks/software-update.md`](../../docs/runbooks/software-update.md); design: [`docs/specs/software-update.md`](../../docs/specs/software-update.md).
 
 ```bash
-sudo appctl deploy runner install     # write and start <project>-update.path and .service (root)
+sudo env "PATH=$PATH" appctl deploy runner install     # write and start <project>-update.path and .service (root)
 appctl deploy runner status           # runner.json, whether the path unit is active, the latest runs
 appctl deploy runner status --json    # the same as one JSON document on stdout
-sudo appctl deploy runner uninstall   # stop and remove the units and runner.json (root)
+sudo env "PATH=$PATH" appctl deploy runner uninstall   # stop and remove the units and runner.json (root)
 appctl deploy runner process          # handle the waiting requests (what the unit runs; rarely by hand)
 ```
 
-Run `install` once per deployment, after one `appctl deploy update` has generated `UPDATE_RUNNER_SECRET` and mounted the spool; run it again if the CLI moves. `install` and `uninstall` are idempotent and fail with a usage error unless run as root. `process` takes the spool lock and exits `0` at once when another runner holds it. Every subcommand takes `--root`, `--apps-root` and `--name` as `update` does; `status` also takes `--json`. The runner only accepts the eight boolean options of the web form; role and credential flags of `deploy update` are terminal-only.
+`appctl deploy install` and `appctl deploy update` install or refresh the runner themselves in the built-in `update-runner` step ("Install the update runner", after `renewal`; it runs even when the revision is unchanged). As root it installs in-process; otherwise through `sudo -n` when passwordless; else it ends skipped and prints the exact command, and the deploy still succeeds. It is also skipped by `--skip-update-runner`, without `UPDATE_RUNNER_SECRET` and without `systemctl`. Run `install` by hand only for a skipped step. Use `sudo env "PATH=$PATH" appctl ...`: sudo's `secure_path` drops the folder holding the CLI and an nvm Node, so a plain `sudo appctl` fails with `command not found`. `install` and `uninstall` are idempotent and fail with a usage error unless run as root. The service runs as the deployment's owner (the owner of `<root>/repo`, else of `<root>`; root stays root), so git accepts the checkout and uses the operator's credentials; `status` prints that `User`, and re-running `install` migrates a unit an older CLI installed as root. `process` takes the spool lock and exits `0` at once when another runner holds it. Every subcommand takes `--root`, `--apps-root` and `--name` as `update` does; `status` also takes `--json`. The runner only accepts the eight boolean options of the web form; role and credential flags, `--skip-update-runner`, `--no-host-lock` and `--lock-timeout` are terminal-only.
+
+### The host-wide deploy lock
+
+`deploy install`, `deploy update` and `deploy uninstall` take one lock per host, `<proxyRoot>/deploy.lock` (default `/opt/infra/proxy`), so two apps on one host never build or rewrite the shared proxy's vhosts at once. A second deploy waits and prints "Waiting for <app> <command> (pid N, started ...) to finish" about every 30 seconds; a lock whose pid is dead is taken over. `--lock-timeout <minutes>` (default 60) bounds the wait and the deploy then fails naming the holder; `--no-host-lock` takes no lock. If the proxy root is not writable the deploy continues without it. Each app's runner is its own unit, spool and secret; the lock only serialises their deploys.
 
 ### Unattended runs
 

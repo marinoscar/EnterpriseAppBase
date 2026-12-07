@@ -5,7 +5,7 @@ The software update UI (story #1233, epic #1228), on `@marinoscar/platform-api/s
 ## Purpose and scope
 
 Let an administrator update the deployed application from the admin UI, with the same choices as the terminal UI of `deploy update`:
-- **Current version.** The deployed version, commit, ref and deploy time, and whether the host update runner is installed (with its CLI name and version as a tooltip). Without a runner the page shows the copyable `sudo <cli> deploy runner install`; on a deployment with no update spool or runner secret it says to run the CLI's `deploy update` once, and Update stays disabled.
+- **Current version.** The deployed version, commit, ref and deploy time, and whether the host update runner is installed (with its CLI name and version as a tooltip, and "runs as <user>" when `runner.json` records it). Without a runner the page shows the copyable `sudo env "PATH=$PATH" <cli> deploy runner install`; on a deployment with no update spool or runner secret it says to run the CLI's `deploy update` once, and Update stays disabled.
 - **Check for updates.** Asks the host runner (`POST /check`) and waits for its answer (re-reading the status until `lastCheck.runId` is the request's, up to two minutes): up to date, or N commits behind on the tracked ref, the latest tags and the suggested version; or the check's error.
 - **The wizard** (a Dialog with a Stepper, full screen on phones): Version (a ref, empty to follow the tracked branch, checked with the contract's `isValidUpdateRef`; the app version, prefilled; "Don't bump the version"), Options (a switch per `form.options`, and "Back up the database first", disabled with the reason when no backup can be taken), Review (a summary and the typed word `UPDATE`). A refusal (400, 409) shows inside the dialog.
 - **Progress.** The run's status, elapsed time, a progress bar over the steps, each step with its state icon, duration and detail, the current progress line, and a live log (the last 2000 events), read every 2 seconds while the run is active and the tab visible. An update recreates the API container partway through: while requests get no answer, or a 502, 503 or 504, a banner says the server is restarting and the view keeps reconnecting, backing off to 5 seconds. Cancel asks first.
@@ -81,7 +81,7 @@ Reads need `software_update:read`, writes (check, start, cancel) `software_updat
 
 ## Infra
 
-None in the browser. The deployment needs the host runner (`<cli> deploy runner install`) and the update spool mount; see `@marinoscar/platform-api/software-update`.
+None in the browser. The deployment needs the host runner (installed by `deploy install`/`deploy update`, or by hand with `sudo env "PATH=$PATH" <cli> deploy runner install`) and the update spool mount; see `@marinoscar/platform-api/software-update`.
 
 ## Observability
 
@@ -105,7 +105,7 @@ New in #1233.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| "Runner not installed" | No `runner.json` in the spool | Run `sudo <cli> deploy runner install` on the host |
+| "Runner not installed" | No `runner.json` in the spool | Run `sudo env "PATH=$PATH" <cli> deploy runner install` on the host |
 | "Software update is not configured" | The API has no `UPDATE_SPOOL_DIR` mount or `UPDATE_RUNNER_SECRET` | Run the CLI's `deploy update` once on the host |
 | A run fails with "did not pick the request up" | The runner's systemd path unit is not active | Check the unit on the host, then start again |
 | The restart banner stays up | The API did not come back after the update recreated it | Check the containers on the host; the run's journal path shows where it stopped |

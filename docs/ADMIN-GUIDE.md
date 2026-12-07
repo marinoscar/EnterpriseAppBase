@@ -258,7 +258,7 @@ Procedures: [runbooks/database-restore.md](runbooks/database-restore.md), [runbo
 - **Where:** Software update, `/admin/settings/software-update` (Operations).
 - **Who:** the `admin` role. `software_update:read` to view the version, the history and a run's progress; `software_update:write` to check for updates, start an update and cancel one.
 
-You update the deployed application from the browser. Someone with a shell on the server installs the update runner once ([runbooks/software-update.md](runbooks/software-update.md)); until then the page shows the install command and **Update** is disabled.
+You update the deployed application from the browser. `deploy install` and `deploy update` install the update runner themselves when they run as root or with passwordless sudo; otherwise someone with a shell on the server runs the command the deploy printed once ([runbooks/software-update.md](runbooks/software-update.md)). Until the runner is installed the page shows the install command (`sudo env "PATH=$PATH" <cli> deploy runner install`) and **Update** is disabled. Beside the runner chip the page shows the user the runner runs as.
 
 1. Open the page. It shows the deployed version, commit and ref, and whether the runner is **Installed**.
 2. Press **Check for updates** to see how many commits you are behind, the latest tags and the suggested next version.
