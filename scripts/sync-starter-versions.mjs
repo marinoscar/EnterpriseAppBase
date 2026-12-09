@@ -11,6 +11,9 @@
 //   node scripts/sync-starter-versions.mjs            # set every range to ^<version>
 //   node scripts/sync-starter-versions.mjs --check    # CI: exit 1 when a range excludes <version>
 //
+// It also keeps the tag of the stack-agent image in the starter's VPS overlay
+// (STACK_AGENT_OVERLAY) equal to <version> (issue #1247).
+//
 // <version> is packages/platform-api/package.json's (the seven packages share
 // one version, a Changesets "fixed" group). Node built-ins only; importing it
 // runs nothing.
@@ -25,6 +28,11 @@ const PREFIX = '@marinoscar/platform-';
 
 /** The starter manifests that may depend on a platform package. */
 export const STARTER_MANIFESTS = ['starter/package.json', 'starter/apps/api/package.json', 'starter/apps/web/package.json', 'starter/apps/cli/package.json'];
+
+/** The starter's VPS overlay that runs the platform's published stack-agent image (issue #1247). */
+export const STACK_AGENT_OVERLAY = 'starter/infra/compose/app.vps.stack-agent-image.compose.yml';
+
+const STACK_AGENT_TAG = /^(\s*image:\s*\S*-stack-agent:)(\S+)\s*$/m;
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
@@ -116,6 +124,29 @@ export function syncRanges(root, version) {
   return changed;
 }
 
+/** The tag of the overlay's stack-agent image, or null when the file has none. */
+export function stackAgentTag(root = REPO_ROOT) {
+  const m = STACK_AGENT_TAG.exec(readFileSync(join(root, STACK_AGENT_OVERLAY), 'utf8'));
+  return m ? m[2] : null;
+}
+
+/** Problems with the overlay's image tag: missing, or not `version`. */
+export function checkStackAgentTag(tag, version) {
+  if (tag === null) return [`${STACK_AGENT_OVERLAY}: no stack-agent image line found`];
+  if (tag !== version) return [`${STACK_AGENT_OVERLAY}: stack-agent image tag "${tag}" is not the platform version ${version}`];
+  return [];
+}
+
+/** Sets the overlay's stack-agent image tag to `version`; returns the files changed. */
+export function syncStackAgentTag(root, version) {
+  const path = join(root, STACK_AGENT_OVERLAY);
+  const before = readFileSync(path, 'utf8');
+  const after = before.replace(STACK_AGENT_TAG, `$1${version}`);
+  if (after === before) return [];
+  writeFileSync(path, after);
+  return [STACK_AGENT_OVERLAY];
+}
+
 function main(argv) {
   const check = argv.includes('--check');
   const version = platformVersion();
@@ -123,16 +154,17 @@ function main(argv) {
     const ranges = starterPlatformRanges();
     const problems = checkRanges(ranges, version);
     if (ranges.length === 0) problems.push('starter/ declares no @marinoscar/platform-* dependency');
+    problems.push(...checkStackAgentTag(stackAgentTag(), version));
     if (problems.length > 0) {
       for (const problem of problems) console.error(`sync-starter-versions: ${problem}`);
       console.error('Run `node scripts/sync-starter-versions.mjs` to set them.');
       return 1;
     }
-    console.log(`sync-starter-versions: ${ranges.length} starter range(s) include ${version}.`);
+    console.log(`sync-starter-versions: ${ranges.length} starter range(s) include ${version}; the stack-agent image tag is ${version}.`);
     return 0;
   }
-  const changed = syncRanges(REPO_ROOT, version);
-  console.log(changed.length > 0 ? `sync-starter-versions: set ^${version} in ${changed.join(', ')}` : `sync-starter-versions: already ^${version}`);
+  const changed = [...syncRanges(REPO_ROOT, version), ...syncStackAgentTag(REPO_ROOT, version)];
+  console.log(changed.length > 0 ? `sync-starter-versions: set ${version} in ${changed.join(', ')}` : `sync-starter-versions: already ${version}`);
   return 0;
 }
 

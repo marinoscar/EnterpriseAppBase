@@ -625,6 +625,13 @@ the platform version your app's `@marinoscar/platform-*` packages are on, and
 verify the digest with `cosign verify` before you deploy it
 ([container-images.md §5](container-images.md#5-verify-a-signature)).
 
+An app started from the starter already has this overlay: the starter ships
+`infra/compose/app.vps.stack-agent-image.compose.yml`, because `apps/stack-agent`
+exists only in the platform repository and the generated build would fail on
+the first deploy (`lstat .../apps/stack-agent: no such file or directory`).
+Its tag is the platform version; set it to the new version when you upgrade
+the `@marinoscar/platform-*` packages (a starter test checks it).
+
 A file under another name (one that does not match `app.*.compose.yml`) is
 not layered by `appctl deploy install`/`update`, so a later `update` would
 rebuild the sidecar from source.
