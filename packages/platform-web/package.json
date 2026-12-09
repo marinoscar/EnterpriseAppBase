@@ -1,6 +1,6 @@
 {
   "name": "@marinoscar/platform-web",
-  "version": "0.1.0-next.45",
+  "version": "0.1.0-next.46",
   "description": "React pages, components and hooks of the platform (ESM).",
   "license": "MIT",
   "type": "module",
@@ -314,7 +314,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@marinoscar/platform-contract": "0.1.0-next.45"
+    "@marinoscar/platform-contract": "0.1.0-next.46"
   },
   "peerDependencies": {
     "@codemirror/lang-sql": "^6.10.0",

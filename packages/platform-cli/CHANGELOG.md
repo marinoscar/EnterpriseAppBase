@@ -1,5 +1,13 @@
 # @marinoscar/platform-cli
 
+## 0.1.0-next.46
+
+### Patch Changes
+
+- ca166db: `deploy install` can recover from a host-port clash through its own answers (#1244). The preflight `stack-ports-free` check judges the `.env` the run will write (answers over the file) and defers a clash on a port the run changes, or on every port when no `.env` exists yet; the `stack-ports` step still checks the final file. `--resume` re-runs `environment` when a non-blank answer differs from the file, and the failure remedy now names a free port (`set X=14016 ... or pass --answer X=14016`).
+  - @marinoscar/platform-contract@0.1.0-next.46
+  - @marinoscar/platform-infra@0.1.0-next.46
+
 ## 0.1.0-next.45
 
 ### Minor Changes

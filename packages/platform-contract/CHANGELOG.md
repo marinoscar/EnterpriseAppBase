@@ -1,5 +1,7 @@
 # @marinoscar/platform-contract
 
+## 0.1.0-next.46
+
 ## 0.1.0-next.45
 
 ### Minor Changes

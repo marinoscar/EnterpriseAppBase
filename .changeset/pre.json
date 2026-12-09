@@ -104,6 +104,7 @@
     "db-split-system-org-roles",
     "declaration-type-dependencies",
     "deploy-fetch-moved-tags",
+    "deploy-port-answers",
     "device-return-uri",
     "docs-extension-author-guide",
     "docs-overview-readmes",
