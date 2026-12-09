@@ -512,6 +512,33 @@ function plannedEnvironment(options: InstallOptions): Map<string, string> | unde
 }
 
 /**
+ * Whether the caller's non-blank answers change the `.env` on disk: some key
+ * has a value that differs from the file's (an absent key counts as different).
+ * A blank answer is never an answer (see `plannedEnvironment`).
+ *
+ * `--resume` uses it: skipping `environment` past a changed answer would drop
+ * the answer silently (#1244).
+ *
+ * @param options - The install options (`deployRoot`, `answers`).
+ * @returns true when a non-blank answer differs from the file on disk.
+ */
+export function answersChangeEnvironment(options: Pick<InstallOptions, 'deployRoot' | 'answers'>): boolean {
+  if (options.answers === undefined) return false;
+  const path = envFilePath(options.deployRoot);
+  const onDisk = existsSync(path) ? parseEnvFile(readFileSync(path, 'utf8')) : new Map<string, string>();
+  return [...options.answers].some(([key, value]) => value !== '' && !ROLE_MANAGED_KEYS.has(key) && onDisk.get(key) !== value);
+}
+
+/**
+ * ⚠ The login keys role provisioning REWRITES: after `--provision-app-role` the
+ * `.env` holds the application's role while a caller that re-sends the same
+ * answers still holds the administrator's. They differ on disk by design, so
+ * they never count as a changed answer; a deliberate change of role is
+ * `namesRoleChoice`'s rule.
+ */
+const ROLE_MANAGED_KEYS: ReadonlySet<string> = new Set(['POSTGRES_USER', 'POSTGRES_PASSWORD']);
+
+/**
  * The POSTGRES_* keys that must all be known, non-blank, before checkout for
  * preflight to probe the database (#396). POSTGRES_SSL is left out: absent
  * means `false` both here and in the template.
@@ -694,6 +721,10 @@ export function buildInstallSteps(): DeployStep<InstallContext>[] {
           // This preflight runs before the `environment` step has written the
           // `.env`; the `stack-ports` step asks again with the final one.
           environmentPending: true,
+          // ⚠ The preflight judges the environment this run WRITES, not the one
+          // on disk: an answer that moves a clashing port must not fail on the
+          // old value (#1244).
+          plannedEnvironment: plannedEnvironment(context.options) ?? new Map<string, string>(),
           ...(context.options.portFree === undefined ? {} : { portFree: context.options.portFree }),
           proxyRoot: context.options.proxyRoot,
           // Resolved before the checks, because it decides which of them are
@@ -1703,6 +1734,8 @@ async function runInstallLocked(requested: InstallOptions): Promise<InstallResul
     }
   }
 
+  const changedAnswers = options.resume === true && answersChangeEnvironment(options);
+
   const context: InstallContext = {
     options,
     runCommand: options.runCommand ?? defaultRunCommand,
@@ -1730,7 +1763,10 @@ async function runInstallLocked(requested: InstallOptions): Promise<InstallResul
             (existingState.completedSteps ?? []).filter(
               (id) =>
                 id !== STACK_PORTS_STEP_ID &&
-                !(namesRoleChoice(options) && ROLE_DEPENDENT_STEPS.has(id)),
+                !(namesRoleChoice(options) && ROLE_DEPENDENT_STEPS.has(id)) &&
+                // A changed answer redoes the environment and its validation:
+                // resuming past them would drop the answer (#1244).
+                !(changedAnswers && ENVIRONMENT_STEPS.has(id)),
             ),
           )
         : new Set<string>(),
@@ -1942,6 +1978,9 @@ export function defaultRootFor(repoUrl: string, base: string): string {
 
 /** The steps a database-role choice invalidates: where the role is made, and what verified it. */
 const ROLE_DEPENDENT_STEPS: ReadonlySet<string> = new Set(['environment', 'validate-environment', 'ensure-database']);
+
+/** The steps a changed answer invalidates: the one that writes the `.env` and the one that validates it. */
+const ENVIRONMENT_STEPS: ReadonlySet<string> = new Set(['environment', 'validate-environment']);
 
 /** Whether this run names any database-role choice (a flag, or a name/password for the role). */
 export function namesRoleChoice(options: AppRoleOptions): boolean {

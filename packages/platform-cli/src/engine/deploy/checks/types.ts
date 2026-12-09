@@ -197,6 +197,17 @@ export interface CheckContext {
    * once both are final, and fails there.
    */
   environmentPending?: boolean | undefined;
+  /**
+   * The `.env` this run is about to write: the file on disk with the caller's
+   * non-blank answers over it. Only meaningful with `environmentPending`.
+   * `stack-ports-free` defers a clash on a port whose variable this map changes
+   * from the on-disk value: the new value is what the run will use, and the
+   * `stack-ports` step checks it once the file is written. Its PRESENCE also
+   * says this run writes the `.env` itself (install's `environment` step), so a
+   * missing file defers every port variable to that step's picker; a run that
+   * does not write one (update, doctor) leaves it out.
+   */
+  plannedEnvironment?: ReadonlyMap<string, string> | undefined;
   /** The shared reverse proxy's directory. */
   proxyRoot: string;
   /** Public hostname, when one is known. DNS and TLS checks need it. */
