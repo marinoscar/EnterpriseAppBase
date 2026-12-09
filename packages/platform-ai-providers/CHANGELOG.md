@@ -1,5 +1,7 @@
 # @marinoscar/platform-ai-providers
 
+## 0.1.0-next.46
+
 ## 0.1.0-next.45
 
 ## 0.1.0-next.44

@@ -1,5 +1,7 @@
 # @marinoscar/platform-infra
 
+## 0.1.0-next.46
+
 ## 0.1.0-next.45
 
 ## 0.1.0-next.44

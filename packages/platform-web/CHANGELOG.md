@@ -1,5 +1,11 @@
 # @marinoscar/platform-web
 
+## 0.1.0-next.46
+
+### Patch Changes
+
+- @marinoscar/platform-contract@0.1.0-next.46
+
 ## 0.1.0-next.45
 
 ### Patch Changes
