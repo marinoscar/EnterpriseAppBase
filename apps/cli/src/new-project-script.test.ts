@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UPSTREAM_LICENSE_HOLDER, isUpstreamLicense, starterFiles } from '../../../scripts/new-project.mjs';
 import { EXAMPLE_IDENTITY } from '../../../scripts/rename.mjs';
 import { STARTER_DIR, findIdentityLiterals, listFiles, readIdentity as readStarterIdentity } from '../../../scripts/starter-identity.mjs';
-import { caretSatisfies, checkRanges, platformVersion, starterPlatformRanges } from '../../../scripts/sync-starter-versions.mjs';
+import {
+  caretSatisfies,
+  checkRanges,
+  checkStackAgentTag,
+  platformVersion,
+  STACK_AGENT_OVERLAY,
+  stackAgentTag,
+  starterPlatformRanges,
+  syncStackAgentTag,
+} from '../../../scripts/sync-starter-versions.mjs';
 
 // =============================================================================
 // Guards scripts/new-project.mjs's safety check and its non-destructive paths
@@ -481,6 +490,40 @@ describe('starter/ depends on published platform versions only (issue #741)', ()
   it('is not one of the root workspaces (it has its own install)', () => {
     const root = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { workspaces: string[] };
     expect(root.workspaces.some((glob) => glob.startsWith('starter'))).toBe(false);
+  });
+});
+
+describe("starter/'s stack-agent image overlay (issue #1247)", () => {
+  it('pins the stack-agent image to the platform version', () => {
+    expect(stackAgentTag(REPO_ROOT)).toBe(platformVersion(REPO_ROOT));
+    expect(checkStackAgentTag(stackAgentTag(REPO_ROOT), platformVersion(REPO_ROOT))).toEqual([]);
+  });
+
+  it('reports a missing or different tag', () => {
+    expect(checkStackAgentTag(null, '0.1.0')).toHaveLength(1);
+    const [problem] = checkStackAgentTag('0.0.9', '0.1.0');
+    expect(problem).toContain(STACK_AGENT_OVERLAY);
+    expect(problem).toContain('0.0.9');
+  });
+
+  it('rewrites only the tag, and is idempotent', () => {
+    const root = mkdtempSync(join(tmpdir(), 'stack-agent-tag-'));
+    try {
+      mkdirSync(join(root, dirname(STACK_AGENT_OVERLAY)), { recursive: true });
+      const path = join(root, STACK_AGENT_OVERLAY);
+      writeFileSync(path, '# image: x-stack-agent:9\nservices:\n  stack-agent:\n    build: !reset null\n    image: ghcr.io/o/r-stack-agent:0.0.1\n');
+      expect(syncStackAgentTag(root, '0.2.0-next.1')).toEqual([STACK_AGENT_OVERLAY]);
+      expect(stackAgentTag(root)).toBe('0.2.0-next.1');
+      expect(readFileSync(path, 'utf8')).toContain('# image: x-stack-agent:9');
+      expect(syncStackAgentTag(root, '0.2.0-next.1')).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('--check passes on the repository and reports the image tag', () => {
+    const script = join(REPO_ROOT, 'scripts', 'sync-starter-versions.mjs');
+    expect(execFileSync(process.execPath, [script, '--check'], { encoding: 'utf8' })).toContain('stack-agent image tag');
   });
 });
 

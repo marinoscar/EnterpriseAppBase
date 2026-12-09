@@ -1,0 +1,24 @@
+# =============================================================================
+# App compose overlay: the stack-agent image on a VPS (APP-OWNED)
+# =============================================================================
+# The platform's generated vps.compose.yml builds the `stack-agent` service
+# from `apps/stack-agent`. That directory exists only in the platform
+# repository, never in an app, so the first deploy of an app fails at the build
+# step ("lstat .../apps/stack-agent: no such file or directory"). This overlay
+# drops the build and runs the image the platform publishes for its version.
+#
+# The deploy applies it on a VPS only (`app.vps.*`, after every platform file,
+# see `composeFilesFor()`). Other modes never read it.
+#
+# The tag MUST equal the platform version this app depends on. In the platform
+# repository `node scripts/sync-starter-versions.mjs` (the release's
+# `version-packages` step) moves it and `--check` fails when it differs. In
+# your app, set it to the new version whenever you upgrade the
+# @marinoscar/platform-* packages (a test in apps/cli checks it).
+#
+# `!reset` needs Docker Compose 2.24 or newer.
+# =============================================================================
+services:
+  stack-agent:
+    build: !reset null
+    image: ghcr.io/marinoscar/enterpriseappbase-stack-agent:0.1.0-next.46
