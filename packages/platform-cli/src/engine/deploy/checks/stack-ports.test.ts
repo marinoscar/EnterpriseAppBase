@@ -203,7 +203,7 @@ describe('stack-ports-free: what holds a port', () => {
     expect(result.status).toBe('fail');
     expect(result.detail).toContain('127.0.0.1:14003 (greptimedb, set by GREPTIME_BIND_PG_PORT)');
     expect(result.detail).toContain('other-greptimedb-1 (project other, running)');
-    expect(result.remedy).toContain(`set GREPTIME_BIND_PG_PORT=<free port> in ${COMPOSE_DIR}/.env`);
+    expect(result.remedy).toContain(`set GREPTIME_BIND_PG_PORT=14004 in ${COMPOSE_DIR}/.env (14004 is free now), or pass --answer GREPTIME_BIND_PG_PORT=14004`);
     expect(result.remedy).toContain('docker stop other-greptimedb-1');
     // Not this folder's: nothing here suggests deleting another app's container.
     expect(result.remedy).not.toContain('xargs -r docker rm -f');
@@ -218,7 +218,7 @@ describe('stack-ports-free: what holds a port', () => {
     );
 
     expect(result.status).toBe('fail');
-    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=<free port>');
+    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=14101');
   });
 
   it('says so when no variable sets the port (a literal in an overlay)', async () => {
@@ -236,7 +236,7 @@ describe('stack-ports-free: what holds a port', () => {
 
     expect(result.status).toBe('fail');
     expect(result.detail).toContain('127.0.0.1:14003 (greptimedb, set by GREPTIME_BIND_PG_PORT) is in use by a process outside Docker');
-    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=<free port>');
+    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=14004');
   });
 
   it('does not call a port a stranger\'s listener while a running container accounts for it', async () => {
@@ -464,7 +464,7 @@ describe('stack-ports-free: deferring a clash on a key the environment will be g
     expect(result.status).toBe('pass');
   });
 
-  it('still FAILS when there is no .env at all: nothing will write one', async () => {
+  it('still FAILS when there is no .env at all and the run does not write one (update)', async () => {
     const result = await check.run(context({ containers: [nginx, otherApp] }, { ...pending }));
 
     expect(result.status).toBe('fail');
@@ -486,5 +486,82 @@ describe('stack-ports-free: deferring a clash on a key the environment will be g
     expect(result.status).toBe('fail');
     expect(result.detail).toContain('127.0.0.1:3600');
     expect(result.detail).not.toContain('127.0.0.1:14003');
+  });
+});
+
+// =============================================================================
+// #1244: the preflight judges the environment the run WRITES
+// =============================================================================
+describe('stack-ports-free: a planned environment that moves the port (#1244)', () => {
+  const taken = 'APP_BIND_PORT=3535\nGREPTIME_BIND_PG_PORT=14003\n';
+  const pending = { environmentPending: true } as const;
+  const plan = (entries: Record<string, string>): ReadonlyMap<string, string> => new Map(Object.entries(entries));
+
+  it('PASSES, naming the change, when the planned environment moves the clashing variable', async () => {
+    const result = await check.run(
+      context({ containers: [nginx, otherApp] }, { ...pending, env: taken, plannedEnvironment: plan({ GREPTIME_BIND_PG_PORT: '14016' }) }),
+    );
+
+    expect(result.status).toBe('pass');
+    expect(result.detail).toContain('GREPTIME_BIND_PG_PORT changes to 14016 in this run');
+    expect(result.detail).toContain('checked again once the environment is written');
+  });
+
+  it('still FAILS when the planned environment keeps the on-disk value', async () => {
+    const result = await check.run(
+      context({ containers: [nginx, otherApp] }, { ...pending, env: taken, plannedEnvironment: plan({ GREPTIME_BIND_PG_PORT: '14003' }) }),
+    );
+
+    expect(result.status).toBe('fail');
+  });
+
+  it('does not defer on a planned change without environmentPending (doctor)', async () => {
+    const result = await check.run(
+      context({ containers: [nginx, otherApp] }, { env: taken, plannedEnvironment: plan({ GREPTIME_BIND_PG_PORT: '14016' }) }),
+    );
+
+    expect(result.status).toBe('fail');
+  });
+
+  it('defers every port variable when there is no .env yet and the run writes one', async () => {
+    const result = await check.run(
+      context({ containers: [nginx, otherApp] }, { ...pending, plannedEnvironment: new Map() }),
+    );
+
+    expect(result.status).toBe('pass');
+    expect(result.detail).toContain('GREPTIME_BIND_PG_PORT');
+  });
+
+  it('doctor with no .env is unchanged: it fails', async () => {
+    const result = await check.run(context({ containers: [nginx, otherApp] }));
+
+    expect(result.status).toBe('fail');
+  });
+});
+
+describe('stack-ports-free: the remedy names a real free port (#1244)', () => {
+  const env = 'GREPTIME_BIND_PG_PORT=14003\n';
+  const heldAt = (port: number): FakeContainer => ({ project: 'third', workingDir: '/opt/infra/apps/third/repo/infra/compose', name: `third-${port}`, ports: [{ hostIp: lo, port }] });
+
+  it('suggests the first free port above the clash, skipping one another container holds', async () => {
+    const result = await check.run(context({ containers: [nginx, otherApp, heldAt(14004)] }, { env }));
+
+    expect(result.status).toBe('fail');
+    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=14005');
+    expect(result.remedy).toContain('--answer GREPTIME_BIND_PG_PORT=14005');
+  });
+
+  it('skips a port with a listener outside Docker', async () => {
+    const result = await check.run(context({ containers: [nginx, otherApp] }, { env, listening: [14004] }));
+
+    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=14005');
+  });
+
+  it('falls back to <free port> when none is free within the bound', async () => {
+    const all = Array.from({ length: 200 }, (_, index) => heldAt(14004 + index));
+    const result = await check.run(context({ containers: [nginx, otherApp, ...all] }, { env }));
+
+    expect(result.status).toBe('fail');
+    expect(result.remedy).toContain('set GREPTIME_BIND_PG_PORT=<free port>');
   });
 });

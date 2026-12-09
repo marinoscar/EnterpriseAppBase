@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { parseEnvExample, parseEnvFile } from './env-spec.js';
-import { namesRoleChoice, runInstall, type InstallOptions } from './install.js';
+import { answersChangeEnvironment, namesRoleChoice, runInstall, type InstallOptions } from './install.js';
 import { deployStatePath, readState, writeState, type DeployState } from './state.js';
 import { verifierMatches, createFakePostgres, ordinaryRole, postgresRoute, superRole } from './testing/fake-postgres.js';
 import {
@@ -489,6 +489,18 @@ describe('resuming a run that finished the environment', () => {
 
     // The environment step provisioned again: the administrator was used.
     expect(adminCalls()).toBeGreaterThan(before);
+  });
+
+  it('answersChangeEnvironment: true only for a non-blank answer that differs from the .env (#1244)', () => {
+    const root = createFakeVps({ withCheckout: true, files: { 'repo/infra/compose/.env': 'A=1\nB=2\n' } }).deployRoot;
+    const changes = (entries: Array<[string, string]>) => answersChangeEnvironment({ deployRoot: root, answers: new Map(entries) });
+
+    expect(answersChangeEnvironment({ deployRoot: root })).toBe(false);
+    expect(changes([['A', '1']])).toBe(false);
+    expect(changes([['A', '']])).toBe(false);
+    expect(changes([['A', '9']])).toBe(true);
+    expect(changes([['NEW', 'x']])).toBe(true);
+    expect(changes([['POSTGRES_USER', 'admin']])).toBe(false);
   });
 
   it('still skips environment when the resume names none', async () => {

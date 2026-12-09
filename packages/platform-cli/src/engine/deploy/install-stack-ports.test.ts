@@ -61,9 +61,9 @@ afterAll(async () => {
   await api.close();
 });
 
-const rendered = (): string => {
+const rendered = (pg: number = PG): string => {
   const entry = (published: number, target: number) => ({ mode: 'ingress', host_ip: '127.0.0.1', target, published: String(published), protocol: 'tcp' });
-  return JSON.stringify({ services: { nginx: { ports: [entry(api.port, 80)] }, greptimedb: { ports: [entry(PG, 4003)] } } });
+  return JSON.stringify({ services: { nginx: { ports: [entry(api.port, 80)] }, greptimedb: { ports: [entry(pg, 4003)] } } });
 };
 
 /**
@@ -71,7 +71,7 @@ const rendered = (): string => {
  * Its `.env` already carries the telemetry port: an existing value is never moved (#1027), so the clash is for the
  * `stack-ports` step to report. A key the `.env` lacks would be given a free port instead (install-free-ports.test.ts).
  */
-function deployment(holder: 'foreign' | 'none'): FakeVps {
+function deployment(holder: 'foreign' | 'none', alsoHeld: readonly number[] = []): FakeVps {
   const compose = Object.fromEntries(
     composeFilesFor(undefined, INFRA).map((name) => [`repo/infra/compose/${name}`, readFileSync(join(INFRA, name), 'utf8')]),
   );
@@ -100,13 +100,18 @@ function deployment(holder: 'foreign' | 'none'): FakeVps {
     { project: 'kvox', workingDir: composeCwd(vps.deployRoot), name: 'kvox-nginx-1', ports: [{ hostIp: '127.0.0.1', port: api.port }] },
     ...(holder === 'none'
       ? []
-      : [{ project: 'other', workingDir: '/opt/infra/apps/other/repo/infra/compose', name: 'other-greptimedb-1', ports: [{ hostIp: '127.0.0.1', port: PG }] }]),
+      : [{ project: 'other', workingDir: '/opt/infra/apps/other/repo/infra/compose', name: 'other-greptimedb-1', ports: [PG, ...alsoHeld].map((port) => ({ hostIp: '127.0.0.1', port })) }]),
   ];
   vps.route(['docker', 'ps', '-aq'], () => psOutput(containers()));
   vps.route(['docker', 'inspect', '--format'], () => inspectOutput(containers()));
   vps.route(
     ({ argv }) => argv[0] === 'docker' && argv[1] === 'compose' && argv.slice(-3).join(' ') === 'config --format json',
-    () => rendered(),
+    // Compose renders the `.env` it is given: the telemetry port is the file's value (#1244).
+    () => {
+      const text = readFileSync(join(composeCwd(vps.deployRoot), '.env'), 'utf8');
+      const value = /^GREPTIME_BIND_PG_PORT=(\d+)$/m.exec(text)?.[1];
+      return rendered(value === undefined ? PG : Number(value));
+    },
   );
   return vps;
 }
@@ -191,5 +196,51 @@ describe('install and the stack ports (#1024)', () => {
     expect(calls.filter((word) => word === 'config')).toHaveLength(1);
     expect(calls.lastIndexOf('config')).toBeLessThan(calls.indexOf('build'));
     expect(calls).toContain('up');
+  });
+
+  // #1244: an answer is the way out of a clash, so the preflight judges the environment the run writes.
+  it('lets an answer move the clashing port: the PREFLIGHT no longer fails stack-ports-free on the old value', async () => {
+    const vps = deployment('foreign');
+    const answers = new Map([...ANSWERS, ['POSTGRES_PORT', String(probe.port)], ['GREPTIME_BIND_PG_PORT', '14016']]);
+
+    // The fake host has no DNS, so the preflight fails on unrelated checks: what matters is that this is not one of them.
+    const failure = await rejected(install(vps, { skipDoctor: false, answers }));
+
+    expect(failure.message).toContain('Prerequisites not met');
+    expect(failure.message).not.toContain('stack-ports-free');
+  });
+
+  it('writes the answered port and installs when the new value is free (preflight off)', async () => {
+    const vps = deployment('foreign');
+    const answers = new Map([...ANSWERS, ['POSTGRES_PORT', String(probe.port)], ['GREPTIME_BIND_PG_PORT', '14016']]);
+
+    await install(vps, { skipDoctor: true, answers });
+
+    expect(readFileSync(join(composeCwd(vps.deployRoot), '.env'), 'utf8')).toContain('GREPTIME_BIND_PG_PORT=14016');
+    expect(mutations(vps).some((argv) => argv.includes('up'))).toBe(true);
+  });
+
+  it('still stops at the stack-ports step, before build, when the NEW value is taken too', async () => {
+    const vps = deployment('foreign', [14016]);
+    const answers = new Map([...ANSWERS, ['POSTGRES_PORT', String(probe.port)], ['GREPTIME_BIND_PG_PORT', '14016']]);
+
+    const failure = await rejected(install(vps, { skipDoctor: true, answers }));
+
+    expect(failure.message).toContain('Check the ports the stack publishes failed');
+    expect(failure.message).toContain('127.0.0.1:14016');
+    expect(mutations(vps)).toEqual([]);
+    expect(readState(vps.deployRoot)?.lastFailedStep).toBe('stack-ports');
+  });
+
+  it('--resume with a changed answer re-runs the environment step instead of dropping the answer', async () => {
+    const first = deployment('foreign');
+    await install(first, { skipDoctor: true }).catch(() => undefined);
+    const state = readState(first.deployRoot) as DeployState;
+    writeState({ ...state, completedSteps: ['preflight', 'checkout', 'environment', 'validate-environment'] });
+    const answers = new Map([...ANSWERS, ['POSTGRES_PORT', String(probe.port)], ['GREPTIME_BIND_PG_PORT', '14016']]);
+
+    await install(first, { skipDoctor: true, resume: true, reinstall: false, answers });
+
+    expect(readFileSync(join(composeCwd(first.deployRoot), '.env'), 'utf8')).toContain('GREPTIME_BIND_PG_PORT=14016');
   });
 });

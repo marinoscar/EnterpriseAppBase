@@ -7,6 +7,7 @@ import { composeFilesFor } from '../compose-files.js';
 import { isPathUnder, listComposeContainers, publishesPort, type ComposeContainer } from '../compose-containers.js';
 import { missingComposeVariables } from '../compose-hints.js';
 import { parseEnvFile } from '../env-spec.js';
+import { foreignContainers, pickFreePort } from '../free-ports.js';
 import { deployStatePath } from '../state.js';
 import { removalCommand, runProject, unique } from './compose.js';
 import { contextFs, contextPortFree, type Check, type CheckResult } from './types.js';
@@ -175,11 +176,28 @@ const stackPortsFree: Check = {
     // final file, before any container is touched. Failing here would stop the
     // update the picker exists to unblock. A key the `.env` HAS is final, and
     // still fails.
+    //
+    // TWO MORE CASES DEFER (#1244). (1) No `.env` at all, in a run that writes
+    // it (`plannedEnvironment` is given; update and doctor never are): every published-port
+    // variable is still to be decided by the environment step's picker, as a
+    // blank key is. (2) The run's PLANNED environment (the file plus the
+    // caller's answers) gives the variable a value that differs from the file's:
+    // the operator is moving the port, so the old value is not a verdict; the
+    // `stack-ports` step checks the new one. A key the run does NOT change keeps
+    // failing: an existing deployment's port is never silently moved.
     const deferred: Problem[] = [];
+    let onDisk: Map<string, string> | undefined;
+    const plannedChange = (variable: string): string | undefined => {
+      const planned = context.plannedEnvironment?.get(variable) ?? '';
+      onDisk ??= parseEnvFile(fs.readFile(envPath) ?? '');
+      return planned !== '' && planned !== (onDisk.get(variable) ?? '') ? planned : undefined;
+    };
     const defersToEnvironment = (published: PublishedPort): boolean => {
-      if (context.environmentPending !== true || !fs.exists(envPath)) return false;
+      if (context.environmentPending !== true) return false;
       const variable = variableOf(published);
-      return variable !== undefined && (variableEnv?.get(variable) ?? '') === '';
+      if (variable === undefined) return false;
+      if (!fs.exists(envPath)) return context.plannedEnvironment !== undefined;
+      return (variableEnv?.get(variable) ?? '') === '' || plannedChange(variable) !== undefined;
     };
     const report = (problem: Problem): void => {
       (defersToEnvironment(problem.published) ? deferred : problems).push(problem);
@@ -222,22 +240,55 @@ const stackPortsFree: Check = {
       const available = `${ports.length} host port${ports.length === 1 ? '' : 's'} available (${ports.slice(0, MAX_LISTED).map(endpoint).join(', ')}${ports.length > MAX_LISTED ? ', ...' : ''})`;
       if (deferred.length === 0) return { status: 'pass', detail: available };
       const names = unique(deferred.map(({ published }) => variableOf(published) ?? endpoint(published)));
+      const changing = names.filter((name) => plannedChange(name) !== undefined);
+      const rest = names.filter((name) => !changing.includes(name));
+      const taken = `${deferred.length} of ${available} ${deferred.length === 1 ? 'is' : 'are'} taken today (${unique(deferred.map(({ published }) => endpoint(published))).join(', ')})`;
+      const reasons: string[] = [];
+      if (changing.length > 0) {
+        reasons.push(changing.map((name) => `${name} changes to ${plannedChange(name) ?? ''} in this run`).join(', '));
+      }
+      if (rest.length > 0) {
+        reasons.push(`${rest.join(', ')} ${rest.length === 1 ? 'is' : 'are'} not in ${envPath} yet: a free port is chosen when the environment is written`);
+      }
       return {
         status: 'pass',
-        detail:
-          `${deferred.length} of ${available} ${deferred.length === 1 ? 'is' : 'are'} taken today (${unique(deferred.map(({ published }) => endpoint(published))).join(', ')}), ` +
-          `but ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not in ${envPath} yet: a free port is chosen when the environment is written, and the ports are checked again then`,
+        detail: `${taken}, but ${reasons.join('; and ')}: the ports are checked again once the environment is written`,
       };
     }
 
     const statePath = deployStatePath(context.deployRoot);
 
+    // A real free port for each remedy, so the operator is not left to find one.
+    // Never throws: no suggestion is the old `<free port>` wording.
+    const suggested = new Map<PublishedPort, number>();
+    const foreign = foreignContainers(containers, project) ?? [];
+    const claimed = new Set(ports.map((port) => port.port));
+    for (const { published } of problems) {
+      try {
+        const pick = await pickFreePort({
+          preferred: published.port + 1,
+          hostIp: published.hostIp,
+          protocol: published.protocol,
+          taken: claimed,
+          containers: foreign,
+          probe: portFree,
+        });
+        suggested.set(published, pick.port);
+      } catch {
+        // none free within the bound
+      }
+    }
+
     /** How to move THIS stack off the port. */
     const moveOff = (published: PublishedPort): string => {
       const variable = variableOf(published);
-      return variable === undefined
-        ? `no .env variable sets ${endpoint(published)} (the compose files fix it for ${published.service}): change that port mapping in an infra/compose/app.*.compose.yml overlay`
-        : `set ${variable}=<free port> in ${envPath}`;
+      if (variable === undefined) {
+        return `no .env variable sets ${endpoint(published)} (the compose files fix it for ${published.service}): change that port mapping in an infra/compose/app.*.compose.yml overlay`;
+      }
+      const free = suggested.get(published);
+      return free === undefined
+        ? `set ${variable}=<free port> in ${envPath}`
+        : `set ${variable}=${free} in ${envPath} (${free} is free now), or pass --answer ${variable}=${free}`;
     };
 
     if (problems.length > 0) {
