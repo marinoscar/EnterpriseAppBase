@@ -16,7 +16,8 @@ name: Release
 #                    provenance, from the protected `npm-publish` environment.
 #   images           after a real publish: the container images of the same
 #                    version, through images.yml (workflow_call).
-#   publish-dry-run  every other case: the same build, tests and pack, then
+#   publish-dry-run  every other case: the same build and pack (CI already ran
+#                    the tests on this commit), then
 #                    `npm publish --dry-run`, with the tarballs uploaded as the
 #                    `platform-tarballs` artifact. No environment, no id-token,
 #                    so it never waits for approval and can never publish.

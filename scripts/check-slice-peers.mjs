@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Slice peer-dependency check (issue #914), run by the `package-docs` job in
-// .github/workflows/packages.yml and by `npm run check:slice-peers`.
+// .github/workflows/ci.yml and by `npm run check:slice-peers`.
 //
 // WHY
 // -----------------------------------------------------------------------------
