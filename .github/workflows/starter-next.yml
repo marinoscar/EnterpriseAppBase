@@ -2,7 +2,8 @@ name: Starter (@next)
 
 # Weekly: the starter, and a project `new-project.mjs create` makes from it,
 # installed against the platform packages PUBLISHED on the `next` dist-tag
-# (the CI `starter` job in ci.yml covers packed tarballs on every change).
+# (the CI `starter` job in ci.yml covers packed tarballs on every change
+# that touches the packages or the starter).
 # Skipped, with a log line saying why, until the release pipeline (#691)
 # publishes for real: NPM_PUBLISH_ENABLED is 'true' and `next` resolves.
 
@@ -19,6 +20,17 @@ jobs:
     name: Starter against @next
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The starter's API specs boot AppModule, which refuses to start without
+    # these (fake values, as in ci.yml's `starter` job). Without them every
+    # spec that compiles the app failed with "JWT_SECRET is not set".
+    env:
+      JWT_SECRET: starter-ci-jwt-secret-not-a-real-secret-000
+      COOKIE_SECRET: starter-ci-cookie-secret-not-a-real-secret
+      GOOGLE_CLIENT_ID: starter-ci-google-client-id
+      GOOGLE_CLIENT_SECRET: starter-ci-google-client-secret
+      GOOGLE_CALLBACK_URL: http://127.0.0.1:3000/api/auth/google/callback
+      INITIAL_ADMIN_EMAIL: starter-admin@example.test
+      OTEL_ENABLED: 'false'
     steps:
       - uses: actions/checkout@v6
 

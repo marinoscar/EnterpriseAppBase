@@ -26,6 +26,8 @@ on:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/platform-cli/src/engine/deploy/**'
+      - 'packages/platform-infra/compose/**'
       - 'infra/compose/**'
       - 'apps/api/Dockerfile'
       - 'apps/web/Dockerfile'
@@ -34,6 +36,8 @@ on:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/platform-cli/src/engine/deploy/**'
+      - 'packages/platform-infra/compose/**'
       - 'infra/compose/**'
       - 'apps/api/Dockerfile'
       - 'apps/web/Dockerfile'
