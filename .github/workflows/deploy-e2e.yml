@@ -10,10 +10,9 @@ name: Deploy E2E
 # nothing else, and merging them would gate an image publish on a VPS
 # simulation.
 #
-# ⚠ ITS OWN FILE, AND THE `paths:` FILTER IS WHY. A path filter applies to the
-# WHOLE workflow, so adding these jobs to `ci.yml` under a filter would gate
-# every job in `ci.yml` on the same paths -- silently switching off the API,
-# web and typecheck jobs for every PR that does not touch the deploy CLI.
+# ⚠ ITS OWN FILE, WITH ITS OWN TRIGGERS (nightly plus the deploy paths below).
+# `ci.yml` gates each job per change through `scripts/ci/changes.mjs`; a `paths:`
+# filter on `ci.yml` would gate every job in it, so these jobs stay here.
 #
 # ⚠ NIGHTLY AS WELL AS ON-CHANGE. Base-image drift changes no file in this
 # repository: a new `node:24-alpine` or a moved apt dependency breaks the build
@@ -26,6 +25,8 @@ on:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/platform-cli/src/engine/deploy/**'
+      - 'packages/platform-infra/compose/**'
       - 'infra/compose/**'
       - 'apps/api/Dockerfile'
       - 'apps/web/Dockerfile'
@@ -34,6 +35,8 @@ on:
     branches: [main]
     paths:
       - 'apps/cli/**'
+      - 'packages/platform-cli/src/engine/deploy/**'
+      - 'packages/platform-infra/compose/**'
       - 'infra/compose/**'
       - 'apps/api/Dockerfile'
       - 'apps/web/Dockerfile'

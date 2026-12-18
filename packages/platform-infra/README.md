@@ -133,7 +133,7 @@ The identity the reference app was rendered with is recorded in [`infra/platform
 
 ### `platform-infra sync` and the lock
 
-Materialises the generated files, creates each app-owned file once, and writes `infra/platform-infra.lock.json` (version, identity, sha256 of each generated body, and per fragment the generated files that are `executable`). The reference app runs `npm run platform:infra:sync` and CI fails on drift with `npm run platform:infra:sync -- --check` (the `Build & Test` job of `.github/workflows/ci.yml`). It is a command of the package's bin, not an export.
+Materialises the generated files, creates each app-owned file once, and writes `infra/platform-infra.lock.json` (version, identity, sha256 of each generated body, and per fragment the generated files that are `executable`). The reference app runs `npm run platform:infra:sync` and CI fails on drift with `npm run platform:infra:sync -- --check` (the `infra` job of `.github/workflows/ci.yml`). It is a command of the package's bin, not an export.
 
 ## Data
 

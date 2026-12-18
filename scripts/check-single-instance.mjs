@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Single-instance dependency check (issue #695), run by the `single-instance`
-// job in .github/workflows/packages.yml and by `npm run check:single-instance`.
+// job in .github/workflows/ci.yml and by `npm run check:single-instance`.
 //
 // WHY
 // -----------------------------------------------------------------------------

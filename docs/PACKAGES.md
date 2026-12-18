@@ -36,7 +36,7 @@ Build, test and lint commands for the packages themselves are in [DEVELOPMENT.md
 
 `@marinoscar/platform-ai-providers` is a framework-free library package: its slices are the provider subpaths (`openai`, `anthropic`, `gemini`), each with a slice README under `src/<provider>/`, and its root README follows the same template. It is a package for plain Node consumers; `@marinoscar/platform-api/ai` re-exports it.
 
-All of it runs in the `package-docs` job of [`.github/workflows/packages.yml`](../.github/workflows/packages.yml), which also uploads each package's generated reference as the `api-reference` artifact. The TSDoc lint, the slice peer check and the closed id list check run in that workflow's `packages` job, the link check in `ci.yml`'s API tests.
+All of it runs in the `package-docs` job of [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), which also uploads each package's generated reference as the `api-reference` artifact. The TSDoc lint, the slice peer check and the closed id list check run in the `packages-build` job, the link check in the `docs` job.
 
 ## The README
 
@@ -189,7 +189,7 @@ A package such as `@marinoscar/platform-api` is one npm package whose slices are
 6. **`<slice>/testing`** (the files under `src/<slice>/testing/`, the slice's separate `./<slice>/testing` entry point) is scanned as a sub-slice that inherits its slice. A test runner or `supertest` declared there never becomes a peer of the slice or of the slices that depend on it. A sub-slice needs an entry only when it adds a peer.
 7. **No package imports `@prisma/client`** (a guard test enforces it). `core` reaches Prisma only through `@prisma/client/extension`, which is why `@prisma/client` is a required peer of `platform-api`; every other slice is structural. `platform-db` takes the app's client as a structural type and loads `prisma` and `pg` by name, so it does not list `@prisma/client`, and `prisma` and `pg` are optional peers (the `drift` slice and the `platform db` CLI need them).
 
-`npm run check:slice-peers` enforces it (CI: the `packages` job). For every non-test source file of every slice (a test file is under `__tests__`, `__fixtures__`, `test` or `tests`, or named `*.spec.*`, `*.test.*` or `*.d.ts`; type-only imports count, because the published declarations need them) each bare specifier must be a node builtin, the package itself, one of its `dependencies`, or covered by the slice's effective peers; every declared name must be a `peerDependencies` key, imported by the slice and not stale; every `peerDependencies` key must be declared or implied by some slice; and a peer is required exactly when a universal slice needs it. A failure names the slice, the file and the specifier. The script's tests are `apps/cli/src/slice-peers-script.test.ts`.
+`npm run check:slice-peers` enforces it (CI: the `packages-build` job). For every non-test source file of every slice (a test file is under `__tests__`, `__fixtures__`, `test` or `tests`, or named `*.spec.*`, `*.test.*` or `*.d.ts`; type-only imports count, because the published declarations need them) each bare specifier must be a node builtin, the package itself, one of its `dependencies`, or covered by the slice's effective peers; every declared name must be a `peerDependencies` key, imported by the slice and not stale; every `peerDependencies` key must be declared or implied by some slice; and a peer is required exactly when a universal slice needs it. A failure names the slice, the file and the specifier. The script's tests are `apps/cli/src/slice-peers-script.test.ts`.
 
 **The root export.** A slice is imported by its subpath (`@marinoscar/platform-api/telemetry`). A package's root entry (`.`) is the one place allowed to touch any slice, so an app that imports from the root needs every slice's peers; the root file is checked against the package's whole peer set. `platform-api` and `platform-web` keep only a placeholder constant there today, but a root that re-exports slices (`platform-db`'s does) pulls them all. Import from subpaths.
 
@@ -213,7 +213,7 @@ A package such as `@marinoscar/platform-api` is one npm package whose slices are
 | Permissions | the objects with an `id`, a `scope` and `defaultGrants` in the API slice's sources |
 | Group, one-line "gives", standalone level and note, app card paths, the minimal consumer | [`platform-slice-notes.json`](../packages/platform-slice-notes.json), the one hand-maintained file |
 
-`npm run docs:slices` writes the page; `npm run check:slices-doc` (CI: the `packages` job) fails when the committed page differs, when a slice of the graph has no notes entry (or an entry names no slice), when a note field is missing or carries an issue reference, when an app card path is not in `apps/web/src/config/`, and when the dependencies of the minimal consumer (`tests/consumer-smoke/api-slim`) are not exactly the peers of the slices it imports. The generator's tests are `apps/cli/src/slices-doc-script.test.ts`.
+`npm run docs:slices` writes the page; `npm run check:slices-doc` (CI: the `docs` job) fails when the committed page differs, when a slice of the graph has no notes entry (or an entry names no slice), when a note field is missing or carries an issue reference, when an app card path is not in `apps/web/src/config/`, and when the dependencies of the minimal consumer (`tests/consumer-smoke/api-slim`) are not exactly the peers of the slices it imports. The generator's tests are `apps/cli/src/slices-doc-script.test.ts`.
 
 **Adding a slice.** Besides its graph and peers entries, add its entry to `platform-slice-notes.json` and run `npm run docs:slices`.
 
@@ -246,7 +246,7 @@ A package such as `@marinoscar/platform-api` is one npm package whose slices are
 
 **Stale entries fail.** An entry that matches no finding (the symbol was removed, renamed, moved, or opened with `(string & {})`) fails with `delete the entry`, so the list shrinks as the packages open up. A duplicate or an entry without a reason fails too.
 
-**Running it.** `npm run check:closed-lists`; `node scripts/check-closed-lists.mjs --print` prints the current findings as entries with the reason `TODO`, to start an entry (replace the reason). CI runs it in the `packages` job. The tests are `apps/cli/src/closed-lists-script.test.ts`: fixtures for every rule, and one run over the real tree, so a new closed list fails the cli suite as well.
+**Running it.** `npm run check:closed-lists`; `node scripts/check-closed-lists.mjs --print` prints the current findings as entries with the reason `TODO`, to start an entry (replace the reason). CI runs it in the `packages-build` job. The tests are `apps/cli/src/closed-lists-script.test.ts`: fixtures for every rule, and one run over the real tree, so a new closed list fails the cli suite as well.
 
 ## Contract conventions
 

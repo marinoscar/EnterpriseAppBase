@@ -20,7 +20,7 @@ CORS policy; call it from another origin server-side, with a token.
 - **Offline dump**: `npm run openapi:dump` (repo root) writes `openapi.json`
   without a database or credentials. `npm run openapi:lint` runs Spectral on it
   with `.spectral.yaml`.
-- **CI**: the `openapi` job in `.github/workflows/ci.yml` runs
+- **CI**: the `api` job in `.github/workflows/ci.yml` runs
   `openapi:typecheck`, `openapi:dump` and `openapi:lint`.
 
 ### How the document is built

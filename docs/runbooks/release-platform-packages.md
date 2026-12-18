@@ -9,8 +9,8 @@ The moving parts:
 | Version tool | Changesets: `.changeset/config.json` (one "fixed" group of the seven packages), `.changeset/pre.json` (pre-release mode, tag `next`) |
 | Root scripts | `npm run changeset`, `npm run version-packages`, `npm run release` |
 | Release workflow | `.github/workflows/release.yml`: `version`, `gate`, `publish`, `publish-dry-run`, `registry-smoke`, `github-release` |
-| Pull request check | `changeset-check` job in `.github/workflows/packages.yml` |
-| Consumer smoke | `tests/consumer-smoke/` (`run.mjs`, an api and a web consumer), `pack-smoke` job in `.github/workflows/packages.yml`, `npm run smoke:consumer` |
+| Pull request check | `changeset-check` job in `.github/workflows/ci.yml` |
+| Consumer smoke | `tests/consumer-smoke/` (`run.mjs`, an api and a web consumer), `pack-smoke` job in `.github/workflows/ci.yml`, `npm run smoke:consumer` |
 | Licence in the tarball | each package's `prepack` runs `scripts/copy-license.mjs` (copies the root `LICENSE`) |
 | Tripwire | `apps/cli/src/changeset-config.test.ts` |
 
@@ -57,13 +57,13 @@ These steps need the repository owner. Until they are done the workflow runs in 
 Two repository settings the workflow also relies on:
 
 6. **Let Actions open the Version Packages pull request.** *Settings → Actions → General → Workflow permissions* (https://github.com/marinoscar/EnterpriseAppBase/settings/actions): tick "Allow GitHub Actions to create and approve pull requests". Without it the `version` job reports a warning and no Version Packages pull request appears; nothing turns red.
-7. **Checks on the Version Packages pull request.** A pull request opened with the workflow's `GITHUB_TOKEN` does not start other workflows, so its `ci.yml` and `packages.yml` checks do not run by themselves. If branch protection requires them, close and reopen the pull request (or push an empty commit to its branch) to start them.
+7. **Checks on the Version Packages pull request.** A pull request opened with the workflow's `GITHUB_TOKEN` does not start other workflows, so its `ci.yml` checks do not run by themselves. If branch protection requires them, close and reopen the pull request (or push an empty commit to its branch) to start them.
 
 No npm token is ever created or stored. The publish job authenticates to npm with its own short-lived OIDC token, which is what trusted publishing means; do not add an `NPM_TOKEN` secret.
 
 ### What happens before they are done
 
-The workflow runs on every push to `main` anyway. The `gate` job reads the variable and the registry without any credential and selects the dry run when `NPM_PUBLISH_ENABLED` is not `true`, when any of the seven names is not on npm yet, or when the current version is already published. The `publish-dry-run` job then builds, tests and packs the packages, runs `npm publish --dry-run --tag next` for each, uploads the tarballs as the `platform-tarballs` workflow artifact and writes the reason to the job summary, for example `dry run: NPM_PUBLISH_ENABLED is not true (version 0.0.0)`. It has no environment and no `id-token` permission, so it never waits for approval and cannot publish.
+The workflow runs on every push to `main` anyway. The `gate` job reads the variable and the registry without any credential and selects the dry run when `NPM_PUBLISH_ENABLED` is not `true`, when any of the seven names is not on npm yet, or when the current version is already published. The `publish-dry-run` job then builds and packs the packages (it does not re-run the package tests; `ci.yml` runs them), runs `npm publish --dry-run --tag next` for each, uploads the tarballs as the `platform-tarballs` workflow artifact and writes the reason to the job summary, for example `dry run: NPM_PUBLISH_ENABLED is not true (version 0.0.0)`. It has no environment and no `id-token` permission, so it never waits for approval and cannot publish.
 
 To see it on a branch, run the workflow by hand: *Actions → Release → Run workflow* and pick the branch. On a branch the `version` job is skipped and the dry run always runs.
 
@@ -84,7 +84,7 @@ The packages are one fixed group, so bumping one bumps all seven to the same ver
 npx changeset --empty
 ```
 
-`changeset-check` (in `.github/workflows/packages.yml`) runs `npx changeset status --since=origin/main` on every pull request and fails when a platform package changed without one. Pull requests that only change the apps, docs or infrastructure pass untouched. More on what counts as breaking: [DEVELOPMENT.md, Adding a changeset](../DEVELOPMENT.md#adding-a-changeset).
+`changeset-check` (in `.github/workflows/ci.yml`) runs `npx changeset status --since=origin/main` on every pull request and fails when a platform package changed without one. Pull requests that only change the apps, docs or infrastructure pass untouched. More on what counts as breaking: [DEVELOPMENT.md, Adding a changeset](../DEVELOPMENT.md#adding-a-changeset).
 
 ## The Version Packages pull request
 
@@ -127,7 +127,7 @@ To upgrade, change the version in every URL. To move to npm once the owner has c
 
 | Where | Source | When |
 |---|---|---|
-| `pack-smoke` (`packages.yml`) | `npm pack` tarballs | pushes to `main`, pull requests that touch the packages |
+| `pack-smoke` (`ci.yml`) | `npm pack` tarballs | pushes to `main`, pull requests that touch the packages |
 | `github-release` (`release.yml`) | tarballs, then the release URLs | once per final version |
 | `registry-smoke` (`release.yml`) | the published version, plus `npm audit signatures`; waits up to 30 minutes for the registry to serve the packuments and tarballs first | after a real publish |
 | Locally | `npm run smoke:consumer` (packs first), or `node tests/consumer-smoke/run.mjs --from tarballs <dir>`, `--from registry <version>`, `--from release <version>` | before a release, when changing a package's manifest |

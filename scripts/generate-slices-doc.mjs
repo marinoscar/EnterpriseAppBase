@@ -6,7 +6,7 @@
 //
 // Run by `npm run docs:slices` (write) and `npm run check:slices-doc` (fail
 // when the committed page differs from the generated one), the latter in
-// .github/workflows/packages.yml next to check:package-docs and
+// .github/workflows/ci.yml next to check:package-docs and
 // check:slice-peers.
 //
 // WHERE EACH FACT COMES FROM (nothing is typed twice)

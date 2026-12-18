@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Closed id list guardrail (issue #946), run by the `packages` job in
-// .github/workflows/packages.yml and by `npm run check:closed-lists`.
+// .github/workflows/ci.yml and by `npm run check:closed-lists`.
 //
 // WHY
 // -----------------------------------------------------------------------------

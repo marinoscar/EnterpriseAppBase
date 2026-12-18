@@ -20,7 +20,7 @@ The worktree rule in AGENTS.md has an exception: when the environment has alread
 | Architecture decision records (ADRs: index, template, accepted decisions) | [docs/adr/README.md](docs/adr/README.md) |
 | Security design, credential kinds, sessions, email allowlist, tenant isolation (row-level security, the bypass client, the application role) | [docs/SECURITY-ARCHITECTURE.md](docs/SECURITY-ARCHITECTURE.md) (RLS: [§18](docs/SECURITY-ARCHITECTURE.md#18-tenant-isolation-rls)) |
 | API conventions (auth, errors, pagination, If-Match, SSE); per-endpoint reference is the generated OpenAPI at `/api/docs` | [docs/API.md](docs/API.md) |
-| Testing (tiers, helpers, tripwire suites, e2e, visual) | [docs/TESTING.md](docs/TESTING.md) |
+| Testing (tiers, helpers, tripwire suites, e2e, visual, CI: what runs when) | [docs/TESTING.md](docs/TESTING.md) |
 | Dev loop, Fastify/Prisma/Passport gotchas, debugging | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | Renaming a fork | [docs/RENAMING.md](docs/RENAMING.md) |
 | Extending a slice from an app or a package (the extension ladder, the rule that overrides go through `forRoot` bindings, a recipe per extension point, shipping an extension as its own npm package) and the extensibility audit tracker (per slice: verdict, closed points with `file:line`, the PP-14 story that fixes each) | [docs/EXTENDING.md](docs/EXTENDING.md), [docs/EXTENSIBILITY-AUDIT.md](docs/EXTENSIBILITY-AUDIT.md) |

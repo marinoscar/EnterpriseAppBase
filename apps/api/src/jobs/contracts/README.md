@@ -42,7 +42,7 @@ which is the one package that *did* have to solve this problem:
   `transformIgnorePatterns` (`/node_modules/`). A workspace symlink resolving
   to `.ts` would not be transformed, and every API suite would die at import
   time.
-* CI (`.github/workflows/ci.yml`) runs `npm ci` and goes straight to typecheck.
+* CI (`.github/workflows/ci.yml`) restores the build through `./.github/actions/setup` and goes straight to typecheck.
   Nothing builds a fourth workspace first, so a package that needed compiling
   would have to add a step to several separate jobs.
 

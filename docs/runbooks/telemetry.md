@@ -206,7 +206,7 @@ compose overlay, never in the generated `telemetry.compose.yml`, and never put
 a secret in the overlay itself.
 
 Check an overlay before deploying it with the pinned collector image (CI's
-`collector-config` job runs the same command over the shipped files):
+`infra` job runs the same command over the shipped files):
 
 ```bash
 mkdir -p /tmp/hostfs/etc && echo dev > /tmp/hostfs/etc/hostname && chmod -R a+rX /tmp/hostfs
@@ -927,7 +927,7 @@ configured to do.
 | A query or the assistant returns `TELEMETRY_QUERY_TIMEOUT` (504) | The statement outran `telemetry.query.timeoutSeconds` | Narrow the query (add a time filter, reduce the row cap) or raise the setting (≤ 120 s), then retry |
 | The nginx assistant route hangs or drops mid-stream | A proxy in front of nginx is buffering the response | Confirm the deployment's own reverse proxy (in front of nginx, on a VPS) does not buffer `/api/admin/telemetry/assistant/stream`; nginx itself already forwards it unbuffered |
 | The assistant reports no logs (or an empty `opentelemetry_logs`) even though the app is running | The logs pipeline specifically isn't reaching the store — `OTEL_ENABLED` unset/`false` on the `api` service, `telemetry.enabled` off, or the export gate not yet open | Check `OTEL_ENABLED=true` on `api` (§12 above) and `telemetry.enabled` (§4); confirm with `SELECT count(*) FROM opentelemetry_logs` in the explorer — if traces have rows but logs do not, the app's own log level or exporter, not telemetry, is the next thing to check |
-| `npm run platform:infra:sync -- --check` (CI's Build & Test) fails with `error: infra/...: differs from @marinoscar/platform-infra@<version> (telemetry)` | A generated telemetry file was edited by hand, or `@marinoscar/platform-infra` was upgraded without re-syncing | Run `npm run build:packages && npm run platform:infra:sync` and commit the result. If the edit was deliberate, move it into `infra/otel/app-collector.yaml` (collector, §2.4) or a compose overlay of your own (services), or change the package's canonical file in `packages/platform-infra/telemetry/` and re-sync |
+| `npm run platform:infra:sync -- --check` (CI's `infra` job) fails with `error: infra/...: differs from @marinoscar/platform-infra@<version> (telemetry)` | A generated telemetry file was edited by hand, or `@marinoscar/platform-infra` was upgraded without re-syncing | Run `npm run build:packages && npm run platform:infra:sync` and commit the result. If the edit was deliberate, move it into `infra/otel/app-collector.yaml` (collector, §2.4) or a compose overlay of your own (services), or change the package's canonical file in `packages/platform-infra/telemetry/` and re-sync |
 | `--check` fails with `infra/platform-infra.lock.json: ...` | The lock is missing, was edited, or predates the files | `npm run platform:infra:sync` rewrites it; commit it with the files |
 | `otel-collector` exits at startup with `read /etc/otelcol/app.yaml: is a directory` | `infra/otel/app-collector.yaml` is missing, so Docker created an empty directory at the mount source | Remove that directory and run `npm run platform:infra:sync` to recreate the file from the example (or restore it from git) |
 | A platform pipeline lost data after an overlay change (for example no API metrics) | The overlay restated a platform pipeline's `receivers`/`processors`/`exporters`, and lists are replaced, not appended | Move the addition into a new named pipeline (`metrics/app`, §2.4); `print-config` shows the merged pipelines |
