@@ -1,5 +1,13 @@
 # @marinoscar/platform-cli
 
+## 0.1.0-next.47
+
+### Patch Changes
+
+- Updated dependencies [291e39c]
+  - @marinoscar/platform-infra@0.1.0-next.47
+  - @marinoscar/platform-contract@0.1.0-next.47
+
 ## 0.1.0-next.46
 
 ### Patch Changes
