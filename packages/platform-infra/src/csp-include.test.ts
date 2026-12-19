@@ -40,7 +40,7 @@ const code = (file: string): string =>
 function policies(file: string): { def: string; docs: string } {
   const conf = code(file);
   return {
-    def: /^\s*default\s+"([^"]*)";/m.exec(conf)?.[1] ?? '',
+    def: /map\s+\$uri\s+\$csp_policy\s*\{[^}]*?^\s*default\s+"([^"]*)";/m.exec(conf)?.[1] ?? '',
     docs: /^\s*~\^\/api\/docs\s+"([^"]*)";/m.exec(conf)?.[1] ?? '',
   };
 }
@@ -52,6 +52,8 @@ describe.each([
   const conf = code(file);
   const { def, docs } = policies(file);
   const variables = [...def.matchAll(/\$(csp_[a-z_]+)/g)].map((match) => match[1]!);
+  // $csp_script_src_wasm is derived from $csp_wasm_opt_in, not an app-written map.
+  const appVariables = [...new Set(variables)].filter((name) => name !== 'csp_script_src_wasm');
 
   it('equals the shipped policy once the (empty) app variables are removed', () => {
     expect(def.replace(/\$csp_[a-z_]+/g, '')).toBe(shipped);
@@ -63,18 +65,36 @@ describe.each([
 
   it('hooks only connect-src, img-src, media-src, font-src, style-src and extra directives', () => {
     expect(new Set(variables)).toEqual(
-      new Set(['csp_connect_src_extra', 'csp_img_src_extra', 'csp_media_src_extra', 'csp_font_src_extra', 'csp_style_src_extra', 'csp_extra']),
+      new Set(['csp_script_src_wasm', 'csp_connect_src_extra', 'csp_img_src_extra', 'csp_media_src_extra', 'csp_font_src_extra', 'csp_style_src_extra', 'csp_extra']),
     );
-    expect(def).not.toMatch(/script-src[^;]*\$/);
+    // script-src carries exactly one variable, the WebAssembly switch, after its sources.
+    expect(/script-src ([^;]*)/.exec(def)?.[1]).toMatch(/^'self'( 'unsafe-inline' 'unsafe-eval')?\$csp_script_src_wasm$/);
+    expect(/script-src ([^;]*)/.exec(def)?.[1]?.match(/\$/g)).toHaveLength(1);
     expect(def).not.toMatch(/(default-src|object-src|base-uri|form-action)[^;]*\$/);
     expect(def.endsWith("frame-ancestors 'self'$csp_extra")).toBe(true);
   });
 
-  it.each([...new Set(variables)])('defines $%s as a map that includes a glob under app.d/csp/', (name) => {
+  it.each(appVariables)('defines $%s as a map that includes a glob under app.d/csp/', (name) => {
     const map = new RegExp(`map\\s+\\$uri\\s+\\$${name}\\s*\\{\\s*include\\s+/etc/nginx/app\\.d/csp/([a-z-]+)\\*\\.conf;\\s*\\}`).exec(conf);
     expect(map, `map for $${name}`).not.toBeNull();
     // A glob, so an empty directory (or no directory) is valid.
     expect(map![0]).toContain('*.conf');
+  });
+
+  it('defines $csp_wasm_opt_in as a map on $uri including only app.d/csp/wasm-unsafe-eval*.conf', () => {
+    expect(conf).toMatch(/map\s+\$uri\s+\$csp_wasm_opt_in\s*\{\s*include\s+\/etc\/nginx\/app\.d\/csp\/wasm-unsafe-eval\*\.conf;\s*\}/);
+  });
+
+  it('derives $csp_script_src_wasm so only exactly 1 adds exactly wasm-unsafe-eval', () => {
+    const map = /map\s+\$csp_wasm_opt_in\s+\$csp_script_src_wasm\s*\{([^}]*)\}/.exec(conf);
+    expect(map, 'map for $csp_script_src_wasm').not.toBeNull();
+    const entries = map![1]!.split(';').map((entry) => entry.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    expect(entries).toEqual(['default ""', `1 " 'wasm-unsafe-eval'"`]);
+  });
+
+  it('has no wasm source in the /api/docs policy', () => {
+    expect(docs).not.toContain('wasm');
+    expect(docs).not.toContain('$');
   });
 
   it('derives the never-framed pages from the policy: DENY and frame-ancestors none, no copy of it', () => {

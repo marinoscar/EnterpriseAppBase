@@ -94,7 +94,7 @@ An app changes the stack with `infra/compose/app.*.compose.yml` files, appended 
 | `app.d/http/*.conf` | `http` | maps, upstreams, rate-limit zones |
 | `app.d/server/*.conf` | public `server` | server-level directives |
 | `app.d/locations/*.conf` | public `server`, before `location /api` | the app's locations |
-| `app.d/csp/*.conf` | `http`, in `csp.conf` (a `map` body per directive) | sources appended to the default policy, below |
+| `app.d/csp/*.conf` | `http`, in `csp.conf` (a `map` body per directive) | sources appended to the default policy, and the WebAssembly switch `wasm-unsafe-eval.conf`, below |
 | `app.d/permissions-policy.conf` | in `platform/security-headers.conf` | the `Permissions-Policy` header; created from the platform default ([reference](../../infra/nginx/app.d/permissions-policy.conf)) |
 
 An empty directory is valid. An app's SSE route is one location whose body is [`platform/sse-proxy.conf`](../../infra/nginx/platform/sse-proxy.conf) (unbuffered proxy to the API, 600 s timeouts, the security headers):
@@ -112,7 +112,16 @@ EvoPath's two SSE routes and its `geolocation=(self)` are the tested fixture ([`
 default " wss://realtime.example.com";
 ```
 
-The value is appended as written, so it starts with a space (`extra`: `; `). With no file the header is byte-identical to the policy the platform shipped. Additions only: a CSP ignores a repeated directive after the first, so `extra` cannot widen a directive the policy has; there is deliberately **no hook for `script-src`, `default-src`, `object-src`, `base-uri`, `form-action` or `frame-ancestors`**, and the `/api/docs` policy is not extended. Widening those is an edit of the policy (the override below), not an include. The additions live in the app's repository, so review sees them. [`connect-src.conf.example`](../../infra/nginx/app.d/csp/connect-src.conf.example) is created inert by the sync. The tested fixture is [`test/fixtures/overlays/csp/`](test/fixtures/overlays/csp/nginx/app.d/csp/connect-src.conf): `nginx -t` passes on it and the served header carries both additions ([`reference-nginx.test.ts`](src/reference-nginx.test.ts)), while [`csp-include.test.ts`](src/csp-include.test.ts) pins, without nginx, that the empty policy equals the shipped string.
+The value is appended as written, so it starts with a space (`extra`: `; `). With no file the header is byte-identical to the policy the platform shipped. Additions only: a CSP ignores a repeated directive after the first, so `extra` cannot widen a directive the policy has; there is deliberately **no hook for `script-src`, `default-src`, `object-src`, `base-uri`, `form-action` or `frame-ancestors`**, and the `/api/docs` policy is not extended. Widening those is an edit of the policy (the override below), not an include. The one exception is a switch, not a hook (below). The additions live in the app's repository, so review sees them. [`connect-src.conf.example`](../../infra/nginx/app.d/csp/connect-src.conf.example) is created inert by the sync. The tested fixture is [`test/fixtures/overlays/csp/`](test/fixtures/overlays/csp/nginx/app.d/csp/connect-src.conf): `nginx -t` passes on it and the served header carries both additions ([`reference-nginx.test.ts`](src/reference-nginx.test.ts)), while [`csp-include.test.ts`](src/csp-include.test.ts) pins, without nginx, that the empty policy equals the shipped string.
+
+**WebAssembly.** An app that compiles WebAssembly (a game engine, a codec) needs `'wasm-unsafe-eval'` in `script-src`, or the browser refuses the module. The file `app.d/csp/wasm-unsafe-eval.conf` holds one line:
+
+```nginx
+# infra/nginx/app.d/csp/wasm-unsafe-eval.conf: allow WebAssembly compilation
+default 1;
+```
+
+The default policy's `script-src` then reads `'self' 'wasm-unsafe-eval'`. That source allows WebAssembly compilation only: no JavaScript `eval`, no inline script and no other origin. Any value other than `1` adds nothing, so no app file can put another source into `script-src`: this is the only `script-src` change an app can make, and there is still no way to add a host, `'unsafe-inline'` or `'unsafe-eval'`. With no file the header is byte-identical, and `/api/docs` is unchanged. [`wasm-unsafe-eval.conf.example`](../../infra/nginx/app.d/csp/wasm-unsafe-eval.conf.example) is created inert by the sync. [`csp-include.test.ts`](src/csp-include.test.ts) and [`reference-nginx.test.ts`](src/reference-nginx.test.ts) prove it with nginx: `default 1;` serves `script-src 'self' 'wasm-unsafe-eval'`, a hostile value serves `script-src 'self'` (#1252).
 
 **The CSP override.** `csp.conf` is mounted at `/etc/nginx/csp.conf` by `base.compose.yml` and replaced by `csp.dev.conf` in `dev.compose.yml`; Compose merges `volumes` by container path, so an app replaces the policy with an overlay that mounts its own file at the same path, for example `- ../nginx/app.d/csp.conf:/etc/nginx/csp.conf:ro`. Precedence follows the file order: the app overlay comes after `dev.compose.yml`, so it wins in development too (provide a dev variant in an `app.dev.*` overlay if the app's policy is strict).
 
@@ -232,6 +241,7 @@ From a version before `$frame_deny` (the OAuth consent and error pages never fra
 - **nginx: `open() "/etc/nginx/app.d/permissions-policy.conf" failed`.** The app-owned file is missing; the sync recreates it from the platform default.
 - **`Unknown compose mode "x"`.** `composeFilesForMode` got a mode that is neither built in nor registered: call `registerComposeMode({ id, files })` first.
 - **nginx: `unknown "csp_..._extra" variable` or a CSP line that did not change.** A file in `app.d/csp/` must be named after a directive (`connect-src*.conf` and the others listed above) and contain a `default "<value>";` line with a leading space (or `; ` for `extra`). A file ending in `.example` is inert.
+- **The browser console says `Compiling or instantiating WebAssembly module violates the following Content Security policy directive`.** Add `app.d/csp/wasm-unsafe-eval.conf` containing `default 1;` and recreate nginx (see WebAssembly above).
 - **A changed `app.d/` file is not served.** The directory mount shows the new file at once, but nginx reads its configuration at start: recreate or reload nginx (`docker compose … up -d --force-recreate nginx`).
 
 Collector overlay failures are in the [telemetry slice README](src/telemetry/README.md#troubleshooting). Build and import problems common to every platform package are in [DEVELOPMENT.md § Platform packages](../../docs/DEVELOPMENT.md#platform-packages).

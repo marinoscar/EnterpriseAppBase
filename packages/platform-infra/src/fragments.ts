@@ -104,6 +104,7 @@ export const nginxInfraFragment: PlatformInfraFragment = deepFreeze({
     { ...nginx('app.d/locations/.gitkeep'), keep: true },
     { ...nginx('app.d/csp/.gitkeep'), keep: true },
     nginx('app.d/csp/connect-src.conf.example'),
+    nginx('app.d/csp/wasm-unsafe-eval.conf.example'),
     nginx('app.d/locations/stream-route.conf.example'),
   ],
 });
