@@ -1,183 +1,760 @@
 name: CI
 
+# One workflow for the apps and the platform packages. How it stays fast
+# (docs/TESTING.md, "CI: what runs when"):
+#
+#   1. `changes` maps the files a pull request touches to job groups
+#      (scripts/ci/changes.mjs). A job whose group is not selected is skipped.
+#      A file no rule knows selects everything. Pushes to main, the nightly
+#      run and a manual run always run everything.
+#   2. Every job that runs starts at once (no `needs:` but `changes`), and the
+#      slow suites are sharded across runners.
+#   3. `.github/actions/setup` restores node_modules and the packages' dist/
+#      from cache instead of `npm ci && npm run build:packages` per job.
+#   4. `CI passed` is the one check to require: it fails if any job failed and
+#      passes when the rest passed or were skipped as out of scope.
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # 03:40 UTC: the full suite once a day, so drift with no diff (a base image,
+    # a registry, a runner image) shows up without waiting for a pull request.
+    - cron: '40 3 * * *'
+  workflow_dispatch: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  NODE_VERSION: '20'
+permissions:
+  contents: read
 
 jobs:
-  typecheck:
-    name: Type Check
+  changes:
+    name: Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.detect.outputs.api }}
+      api_db: ${{ steps.detect.outputs.api_db }}
+      worker: ${{ steps.detect.outputs.worker }}
+      greptime: ${{ steps.detect.outputs.greptime }}
+      web: ${{ steps.detect.outputs.web }}
+      visual: ${{ steps.detect.outputs.visual }}
+      cli: ${{ steps.detect.outputs.cli }}
+      stack_agent: ${{ steps.detect.outputs.stack_agent }}
+      infra: ${{ steps.detect.outputs.infra }}
+      docs: ${{ steps.detect.outputs.docs }}
+      package_checks: ${{ steps.detect.outputs.package_checks }}
+      package_docs: ${{ steps.detect.outputs.package_docs }}
+      single_instance: ${{ steps.detect.outputs.single_instance }}
+      changeset: ${{ steps.detect.outputs.changeset }}
+      consumer: ${{ steps.detect.outputs.consumer }}
+      starter: ${{ steps.detect.outputs.starter }}
+      pkg_matrix: ${{ steps.detect.outputs.pkg_matrix }}
+      pkg_workspaces: ${{ steps.detect.outputs.pkg_workspaces }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      # The pull request's merge commit and its first parent (the base) are
+      # all the history the diff needs.
+      - uses: actions/checkout@v6
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          fetch-depth: 2
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Detector self-test
+        run: node --test scripts/ci/changes.test.mjs
 
-      - name: Generate Prisma Client
-        run: npx prisma generate
-        working-directory: apps/api
+      - id: detect
+        name: Map changed files to jobs
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/ci/changes.mjs --base HEAD^1 --head HEAD
+          else
+            node scripts/ci/changes.mjs --all
+          fi
 
-      - name: Type check API
-        run: npm run typecheck --workspace=api
+  # ---------------------------------------------------------------------------
+  # apps/api
+  # ---------------------------------------------------------------------------
 
-      - name: Type check Web
+  api:
+    name: API typecheck & OpenAPI
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+
+      # prisma/schema/ is generated from the fragments: a hand edit or a stale
+      # compose fails here (fix: `npm run db:compose --workspace=api`).
+      - run: npm run db:compose:check --workspace=api
+      # Covers test/** too: Jest only transpiles, so this is the specs' type-check.
+      - run: npm run typecheck --workspace=api
+      - run: npm run prisma:typecheck --workspace=api
+      - run: npm run openapi:typecheck --workspace=api
+      # Nest preview mode: every controller's metadata, no database.
+      - run: npm run openapi:dump
+      - run: npm run openapi:lint
+
+  api-test:
+    name: API tests (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+      - run: npm test --workspace=api -- --shard=${{ matrix.shard }}/2
+
+  # The real-Postgres tier (`*.db.spec.ts`), sharded: each shard has its own
+  # database. Runs as an ordinary role: row-level security is inert for a
+  # superuser. ubuntu-24.04, not -latest: the restore round-trip uses the
+  # runner's pg_restore, which must be the 16 client the service matches.
+  api-db:
+    name: API db tier (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.api_db == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: appdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODE_ENV: test
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appdb
+      POSTGRES_SSL: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create the ordinary application role
+        run: sh infra/compose/postgres-init/10-application-role.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGPASSWORD: postgres
+          APP_DB_USER: app
+          APP_DB_PASSWORD: postgres
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+      - run: npm run prisma:migrate --workspace=api
+      - run: npm run test:db --workspace=api -- --shard=${{ matrix.shard }}/3
+
+  # The compiled artifact (`dist/main.js`, what the image runs) on a real
+  # database: migrations, the lock and drift checks, the seed twice (it must
+  # be idempotent: `deploy update` re-runs it), then boot and serve
+  # /api/health/* and /api/openapi.json as NODE_ENV=production.
+  smoke:
+    name: Smoke (migrate, seed, boot)
+    needs: changes
+    if: needs.changes.outputs.api_db == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: appdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appdb
+      POSTGRES_SSL: 'false'
+      # Fake values; GOOGLE_CLIENT_ID is the one bootstrap cannot do without.
+      JWT_SECRET: smoke-test-jwt-secret-not-a-real-secret-0000
+      COOKIE_SECRET: smoke-test-cookie-secret-not-a-real-secret
+      GOOGLE_CLIENT_ID: smoke-test-google-client-id
+      GOOGLE_CLIENT_SECRET: smoke-test-google-client-secret
+      GOOGLE_CALLBACK_URL: http://127.0.0.1:3001/api/auth/google/callback
+      INITIAL_ADMIN_EMAIL: smoke-admin@example.test
+      OTEL_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create the ordinary application role
+        run: sh infra/compose/postgres-init/10-application-role.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGPASSWORD: postgres
+          APP_DB_USER: app
+          APP_DB_PASSWORD: postgres
+      # NODE_ENV stays unset until the boot: production would skip devDependencies.
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+      - run: npm run build --workspace=api
+      - run: npm run prisma:migrate --workspace=api
+      # platform.lock vs the files, the database vs the files, and the schema
+      # vs the migration history (plus every raw-SQL partial index).
+      - run: npm run db:check --workspace=api
+      - run: npm run db:check:database --workspace=api
+      - run: npm run db:drift --workspace=api
+      - run: npm run prisma:seed --workspace=api
+      - name: Seed again (must be idempotent)
+        run: npm run prisma:seed --workspace=api
+      - run: npm run smoke --workspace=api
+        env:
+          NODE_ENV: production
+          SMOKE_PORT: '3001'
+
+  # The compiled API and the packaged node CLI: enrol through the device flow,
+  # claim, run and settle a node-eligible job, the job-scoped secret brokered
+  # in memory and revoked on settle (apps/api/scripts/worker-cycle-e2e.mjs).
+  worker-e2e:
+    name: Worker cycle (enrol, claim, run, settle)
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: appdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appdb
+      POSTGRES_SSL: 'false'
+      JWT_SECRET: worker-e2e-jwt-secret-not-a-real-secret-0000
+      COOKIE_SECRET: worker-e2e-cookie-secret-not-a-real-secret
+      GOOGLE_CLIENT_ID: worker-e2e-google-client-id
+      GOOGLE_CLIENT_SECRET: worker-e2e-google-client-secret
+      GOOGLE_CALLBACK_URL: http://127.0.0.1:3012/api/auth/google/callback
+      INITIAL_ADMIN_EMAIL: worker-e2e-admin@example.test
+      OTEL_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create the ordinary application role
+        run: sh infra/compose/postgres-init/10-application-role.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGPASSWORD: postgres
+          APP_DB_USER: app
+          APP_DB_PASSWORD: postgres
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+      - run: npm run build --workspace=api
+      - run: npm run prisma:migrate --workspace=api
+      - run: npm run prisma:seed --workspace=api
+      - run: npm run test:worker-e2e --workspace=api
+        env:
+          E2E_PORT: '3012'
+
+  # GreptimeDB needs a start command (`standalone start --user-provider ...`),
+  # which a `services:` container cannot take, hence `docker run`. Users,
+  # ports and version match infra/compose/test.compose.yml.
+  greptime:
+    name: Telemetry (GreptimeDB)
+    needs: changes
+    if: needs.changes.outputs.greptime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      GREPTIME_TEST_URL: postgres://reader:test-reader@localhost:14013/public
+      GREPTIME_TEST_ADMIN_URL: postgres://admin:test-admin@localhost:14013/public
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start GreptimeDB
+        run: |
+          docker run -d --name greptime-test \
+            -p 14013:4003 -p 14010:4000 \
+            -e GREPTIMEDB_STANDALONE__ENABLE_TELEMETRY=false \
+            greptime/greptimedb:v1.2.1 standalone start \
+            --http-addr=0.0.0.0:4000 --rpc-bind-addr=0.0.0.0:4001 \
+            --mysql-addr=0.0.0.0:4002 --postgres-addr=0.0.0.0:4003 \
+            --user-provider='static_user_provider:cmd:admin=test-admin,writer=test-writer,reader:readonly=test-reader'
+      # Starts while the setup restores; waited on below.
+      - uses: ./.github/actions/setup
+        with:
+          prisma: 'true'
+      - name: Wait for GreptimeDB
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:14010/health >/dev/null 2>&1 && { echo "GreptimeDB is up after ${i}s"; exit 0; }
+            sleep 1
+          done
+          docker logs greptime-test || true
+          exit 1
+      - run: npm run test:greptime --workspace=api
+      - run: npm run test:greptime --workspace=@marinoscar/platform-api
+
+  # ---------------------------------------------------------------------------
+  # apps/web, apps/cli, apps/stack-agent
+  # ---------------------------------------------------------------------------
+
+  web-test:
+    name: Web tests (${{ matrix.shard }}/6)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: npm run test:run --workspace=web -- --shard=${{ matrix.shard }}/6
+
+  # Pixels, which jsdom cannot see. The image and tests/visual's exact
+  # @playwright/test pin must match the baselines (visual-baselines.yml);
+  # move all three together. The direct binary path matters: `npx playwright`
+  # would fetch a second copy of the module.
+  visual:
+    name: Visual regression
+    needs: changes
+    if: needs.changes.outputs.visual == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          cache-suffix: -playwright
+      - run: npm ci --no-audit --no-fund
+        working-directory: tests/visual
+      - run: tests/visual/node_modules/.bin/playwright test --config=tests/visual/playwright.config.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-playwright-report
+          path: tests/visual/playwright-report/
+          retention-days: 14
+
+  apps:
+    name: Web typecheck, CLI & stack-agent
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.stack_agent == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - if: needs.changes.outputs.web == 'true'
         run: npm run typecheck --workspace=web
+      # The CLI's bin points at dist/: a build that does not emit is broken
+      # for every user while typechecking green.
+      - if: needs.changes.outputs.cli == 'true'
+        run: |
+          npm run typecheck --workspace=cli
+          npm run test:run --workspace=cli
+          npm run build --workspace=cli
+      - if: needs.changes.outputs.stack_agent == 'true'
+        run: |
+          npm run typecheck --workspace=stack-agent
+          npm run test:run --workspace=stack-agent
+          npm run build --workspace=stack-agent
 
-  lint:
-    name: Lint
+  # ---------------------------------------------------------------------------
+  # Generated infrastructure and documentation
+  # ---------------------------------------------------------------------------
+
+  infra:
+    name: Infra (generated files, nginx, compose, collector)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+      # infra/ is generated from platform-infra; the lock records each body.
+      # Fix: re-run the sync, or move the change into an app overlay.
+      - run: npm run platform:infra:sync -- --check
 
-      - name: Install dependencies
-        run: npm ci
+      # `nginx -t` with the pinned image, mounted as base.compose.yml mounts
+      # it: the reference app.d/ with both CSPs, and the overlay fixtures.
+      - name: nginx -t on the composed configuration
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^ *image: \(nginx:[^ ]*\)$/\1/p' infra/compose/base.compose.yml)"
+          test -n "$image"
+          nginx_t() {
+            docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+              -v "$PWD/infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+              -v "$2:/etc/nginx/csp.conf:ro" \
+              -v "$PWD/infra/nginx/platform:/etc/nginx/platform:ro" \
+              -v "$1:/etc/nginx/app.d:ro" \
+              "$image" nginx -t
+          }
+          overlay() {
+            d="$(mktemp -d)"
+            cp -R infra/nginx/app.d/. "$d/"
+            cp -R "packages/platform-infra/test/fixtures/overlays/$1/nginx/app.d/." "$d/"
+            chmod -R a+rX "$d"
+            echo "$d"
+          }
+          nginx_t "$PWD/infra/nginx/app.d" "$PWD/infra/nginx/csp.conf"
+          nginx_t "$PWD/infra/nginx/app.d" "$PWD/infra/nginx/csp.dev.conf"
+          nginx_t "$(overlay evopath)" "$PWD/infra/nginx/csp.conf"
+          csp="$(overlay csp)"
+          nginx_t "$csp" "$PWD/infra/nginx/csp.conf"
+          nginx_t "$csp" "$PWD/infra/nginx/csp.dev.conf"
 
-      - name: Lint API
-        run: npm run lint --workspace=api --if-present
+      # The collector loads the generated base plus an app overlay: every
+      # overlay we ship still validates, and the shipped one changes nothing.
+      - name: Validate the collector configs with the pinned image
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^ *image: \(otel\/opentelemetry-collector-contrib:[^ ]*\)$/\1/p' infra/compose/telemetry.compose.yml)"
+          test -n "$image"
+          hostfs="$(mktemp -d)"; mkdir -p "$hostfs/etc"; echo ci-host > "$hostfs/etc/hostname"; chmod -R a+rX "$hostfs"
+          otelcol() {
+            docker run --rm \
+              -v "$PWD/infra/otel:/cfg:ro" \
+              -v "$PWD/packages/platform-infra/telemetry/otel:/pkg:ro" \
+              -v "$PWD/packages/platform-infra/test/fixtures:/fixtures:ro" \
+              -v "$hostfs:/hostfs:ro" \
+              -e GREPTIME_DB=public -e GREPTIME_WRITER_USER=w -e GREPTIME_WRITER_PASSWORD=x \
+              -e POSTGRES_HOST=db -e POSTGRES_PORT=5432 -e POSTGRES_DB=appdb -e POSTGRES_SSL=false \
+              -e POSTGRES_MONITOR_USER=u -e POSTGRES_MONITOR_PASSWORD=p \
+              -e UPTIME_PUBLIC_URL=http://nginx/nginx-health \
+              "$image" "$@"
+          }
+          base=--config=/cfg/otel-collector-config.yaml
+          otelcol validate "$base"
+          otelcol validate "$base" --config=/cfg/app-collector.yaml
+          otelcol validate "$base" --config=/pkg/app-collector.example.yaml
+          otelcol validate "$base" --config=/fixtures/metrics-app.overlay.yaml
+          otelcol print-config "$base" > base.out
+          otelcol print-config "$base" --config=/pkg/app-collector.example.yaml > overlay.out
+          diff -u base.out overlay.out
 
-      - name: Lint Web
-        run: npm run lint --workspace=web --if-present
+      - name: Render the compose stacks
+        working-directory: infra/compose
+        run: |
+          set -euo pipefail
+          docker compose -f base.compose.yml -f dev.compose.yml -f devdb.compose.yml config -q
+          docker compose -f test.compose.yml config -q
+          docker compose --env-file .env.example -f base.compose.yml -f dev.compose.yml -f telemetry.compose.yml config -q
+          STACK_AGENT_TOKEN=ci DEPLOY_ROOT=/srv/ci docker compose --env-file .env.example \
+            -f base.compose.yml -f prod.compose.yml -f telemetry.compose.yml \
+            -f vps.compose.yml -f vps.telemetry.compose.yml config -q
 
-  test-api:
-    name: API Tests
+  # The tripwires that read documentation: every relative link resolves, the
+  # assistant instruction files stay in budget and in step, the permission
+  # matrix in ARCHITECTURE.md matches the catalog, the generated SLICES.md is
+  # current, and the script tests (apps/cli) that read docs and READMEs.
+  docs:
+    name: Docs tripwires
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
-    needs: [typecheck]
+    timeout-minutes: 10
+    env:
+      NODE_ENV: test
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma Client
-        run: npx prisma generate
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: npx jest --config ./test/jest.config.js test/docs-links.spec.ts test/ai-assistant-config.spec.ts test/prisma/permission-catalog.spec.ts
         working-directory: apps/api
+      - run: npm run check:slices-doc
+      - run: npm run test:run --workspace=cli
+      - run: npx vitest run src/engine/node/worker-env-table.test.ts
+        working-directory: packages/platform-cli
 
-      - name: Run API unit tests
-        run: npm test --workspace=api
+  # ---------------------------------------------------------------------------
+  # Platform packages
+  # ---------------------------------------------------------------------------
+
+  packages-build:
+    name: Packages build, typecheck & lint
+    needs: changes
+    if: needs.changes.outputs.package_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - name: Typecheck the changed packages and their dependents
+        if: needs.changes.outputs.pkg_workspaces != ''
+        run: npm run typecheck ${{ needs.changes.outputs.pkg_workspaces }}
+      - run: npm run lint:packages
+      # Source-only checks (docs/PACKAGES.md): per-slice peers, no new closed
+      # id list, SLICES.md current.
+      - run: npm run check:slice-peers
+      - run: npm run check:closed-lists
+      - run: npm run check:slices-doc
+      # Every exports target and README is in the tarball, nothing outside `files`.
+      - run: node scripts/check-package-pack.mjs
+      # Load each package as a consumer does: CJS require, plain ESM import.
+      - name: Smoke imports
+        run: |
+          node -e "require('@marinoscar/platform-ai-providers'); require('@marinoscar/platform-ai-providers/openai'); require('@marinoscar/platform-api'); require('@marinoscar/platform-db'); require('@marinoscar/platform-contract')"
+          node --input-type=module -e "await import('@marinoscar/platform-web'); await import('@marinoscar/platform-cli'); await import('@marinoscar/platform-infra'); await import('@marinoscar/platform-contract')"
+
+  packages-test:
+    name: Package tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.pkg_matrix != '[]' && needs.changes.outputs.pkg_matrix != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.pkg_matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: npm run test:run ${{ matrix.ws }} -- ${{ matrix.args }}
+
+  # TypeDoc validation (every export documented) and the README standard.
+  package-docs:
+    name: Package docs
+    needs: changes
+    if: needs.changes.outputs.package_docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: npm run check:package-docs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: api-reference
+          path: packages/*/docs-api/
+          if-no-files-found: warn
+
+  single-instance:
+    name: Single-instance dependencies
+    needs: changes
+    if: needs.changes.outputs.single_instance == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          build: 'false'
+      - run: npm run check:single-instance
+
+  # A pull request that changes a platform package adds a changeset
+  # (`npx changeset --empty` for no release impact). The Version Packages
+  # branch and a version commit consume changesets instead.
+  changeset-check:
+    name: Changeset check
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.changeset == 'true' && !startsWith(github.head_ref, 'changeset-release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          build: 'false'
+      - name: Changeset status since main
+        run: |
+          git fetch --no-tags origin main
+          if git diff origin/main...HEAD -- packages/platform-api/package.json | grep -qE '^\+\s+"version":'; then
+            echo "Version commit: its changesets are consumed; check skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npx changeset status --since=origin/main
+
+  # The packed tarballs installed into minimal consumer apps outside the
+  # repository (tests/consumer-smoke): no workspace link, no root node_modules.
+  pack-smoke:
+    name: Consumer smoke (packed tarballs)
+    needs: changes
+    if: needs.changes.outputs.consumer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: node --test tests/consumer-smoke/registry-wait.test.mjs
+      - name: Pack the packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          for p in contract ai-providers api web db cli infra; do npm pack -w "@marinoscar/platform-$p" --pack-destination "$RUNNER_TEMP/tarballs"; done
+      - run: node tests/consumer-smoke/run.mjs --project api --from tarballs "$RUNNER_TEMP/tarballs"
+      - run: node tests/consumer-smoke/run.mjs --project api-slim --from tarballs "$RUNNER_TEMP/tarballs"
+      - run: node tests/consumer-smoke/run.mjs --project web --from tarballs "$RUNNER_TEMP/tarballs"
+      - run: node tests/consumer-smoke/run.mjs --project ai-providers --from tarballs "$RUNNER_TEMP/tarballs"
+
+  # starter/ (what `new-project.mjs create` copies) against the packed
+  # tarballs, as if published: the starter itself with its db tier, and a
+  # project `create` produced. Two runners, run side by side.
+  starter:
+    name: Starter (${{ matrix.mode }})
+    needs: changes
+    if: needs.changes.outputs.starter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [db, create]
+    services:
+      postgres:
+        image: postgres:16-alpine
         env:
-          NODE_ENV: test
-
-  test-web:
-    name: Web Tests
-    runs-on: ubuntu-latest
-    needs: [typecheck]
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: starter_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: starter_test
+      POSTGRES_SSL: 'false'
+      JWT_SECRET: starter-ci-jwt-secret-not-a-real-secret-000
+      COOKIE_SECRET: starter-ci-cookie-secret-not-a-real-secret
+      GOOGLE_CLIENT_ID: starter-ci-google-client-id
+      GOOGLE_CLIENT_SECRET: starter-ci-google-client-secret
+      GOOGLE_CALLBACK_URL: http://127.0.0.1:3000/api/auth/google/callback
+      INITIAL_ADMIN_EMAIL: starter-admin@example.test
+      OTEL_ENABLED: 'false'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run Web tests
-        run: npm run test:run --workspace=web
+      - uses: actions/checkout@v6
+      - name: Create the ordinary application role
+        run: sh starter/infra/compose/postgres-init/10-application-role.sh
         env:
-          NODE_ENV: test
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGPASSWORD: postgres
+          APP_DB_USER: app
+          APP_DB_PASSWORD: postgres
+      - uses: ./.github/actions/setup
+      - if: matrix.mode == 'db'
+        name: The starter's platform ranges include the current version
+        run: node scripts/sync-starter-versions.mjs --check
+      - name: Pack the packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          for p in contract ai-providers api web db cli infra; do npm pack -w "@marinoscar/platform-$p" --pack-destination "$RUNNER_TEMP/tarballs"; done
+      - if: matrix.mode == 'db'
+        name: Starter against the tarballs (with the db tier)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: node scripts/starter-smoke.mjs --from tarballs "$RUNNER_TEMP/tarballs" --db
+      - if: matrix.mode == 'create'
+        name: new-project.mjs create, then the created project
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: node scripts/starter-smoke.mjs --from tarballs "$RUNNER_TEMP/tarballs" --create
 
-  build:
-    name: Build
+  # ---------------------------------------------------------------------------
+  # The one check to require in branch protection.
+  # ---------------------------------------------------------------------------
+
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs:
+      - changes
+      - api
+      - api-test
+      - api-db
+      - smoke
+      - worker-e2e
+      - greptime
+      - web-test
+      - visual
+      - apps
+      - infra
+      - docs
+      - packages-build
+      - packages-test
+      - package-docs
+      - single-instance
+      - changeset-check
+      - pack-smoke
+      - starter
     runs-on: ubuntu-latest
-    needs: [typecheck, lint]
+    timeout-minutes: 2
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma Client
-        run: npx prisma generate
-        working-directory: apps/api
-
-      - name: Build API
-        run: npm run build --workspace=api
-
-      - name: Build Web
-        run: npm run build --workspace=web
-
-      - name: Upload API build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: api-dist
-          path: apps/api/dist
-          retention-days: 7
-
-      - name: Upload Web build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: apps/web/dist
-          retention-days: 7
-
-  docker-build:
-    name: Docker Build
-    runs-on: ubuntu-latest
-    needs: [test-api, test-web]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build API Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./apps/api
-          file: apps/api/Dockerfile
-          push: false
-          tags: enterprise-app-api:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build Web Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./apps/web
-          file: apps/web/Dockerfile
-          push: false
-          tags: enterprise-app-web:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Every selected job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | node -e '
+            const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const bad = Object.entries(needs).filter(([, v]) => !["success", "skipped"].includes(v.result));
+            for (const [name, v] of Object.entries(needs)) console.log(`${v.result.padEnd(9)} ${name}`);
+            if (bad.length) { console.error(`\nFailed: ${bad.map(([n]) => n).join(", ")}`); process.exit(1); }
+          '
