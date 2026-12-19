@@ -337,6 +337,8 @@ Note (PP-14.24b, #974): `DataExportPage` was the page left on `page-slots.exempt
 | platform-infra-1 | The CSP is one `map $uri $csp_policy` of full strings, so allowing one extra host means copying the whole policy. | infra: `nginx/csp.conf:16` | `app.d/csp/*.conf` include point appended to each policy (a `$csp_extra` pattern) with an `nginx -t` fixture test. | PP-14.22 (#940) | Fixed |
 | platform-infra-2 | There is no infra conformance suite; an app cannot assert that its overlays merge. | infra: `` (none) | `runInfraConformance({ appRoot })`: `docker compose config` over the app overlays (skipped with a reason without Docker) and `nginx -t` over `app.d`. | PP-14.22 (#940) | Fixed |
 
+Note: `script-src` stays closed to hosts, `'unsafe-inline'` and `'unsafe-eval'`. The one opt-in is `'wasm-unsafe-eval'`, a switch (`app.d/csp/wasm-unsafe-eval.conf` holding `default 1;`) that allows WebAssembly compilation only (#1252).
+
 ### testing (api and web)
 
 **Verdict:** Open · **Packages:** api, web · **Closed points:** 2 (2 fixed, 0 open) · **Stories:** PP-14.26

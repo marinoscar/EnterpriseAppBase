@@ -690,6 +690,7 @@ A single-file bind mount of your own into nginx is added to that check with
 `registerEdgeConfigFile` (see [Extending](../EXTENDING.md#check-an-app-compose-overlay-a-compose-mode-or-a-single-file-mount)).
 Sources the CSP should allow go in `app.d/csp/` instead of a copy of the policy
 ([Extending](../EXTENDING.md#extend-the-csp-without-copying-it)).
+An app that compiles WebAssembly adds `app.d/csp/wasm-unsafe-eval.conf` with `default 1;`, which allows `'wasm-unsafe-eval'` in `script-src` and nothing else.
 
 ### 6.3 Stream an app route through the host proxy
 

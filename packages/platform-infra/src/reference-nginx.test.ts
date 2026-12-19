@@ -346,4 +346,39 @@ describe.skipIf(!HAS_NGINX)('the app.d/csp include point', () => {
       await stop(stack);
     }
   });
+
+  // The WebAssembly opt-in (seam request #1252): only exactly `1` adds
+  // 'wasm-unsafe-eval' to script-src; no app file can put another value there.
+  const wasmAppD = (body: string | undefined): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'platform-infra-wasm-'));
+    mkdirSync(join(dir, 'csp'), { recursive: true });
+    if (body !== undefined) writeFileSync(join(dir, 'csp', 'wasm-unsafe-eval.conf'), body);
+    return dir;
+  };
+  const scriptSrc = (policy: string): string => /script-src [^;]*/.exec(policy)?.[0] ?? '';
+
+  it.each([
+    ['no file', undefined, "script-src 'self'"],
+    ['default 1', 'default 1;\n', "script-src 'self' 'wasm-unsafe-eval'"],
+    ['a hostile value', `default "1 'unsafe-inline' https://evil.example";\n`, "script-src 'self'"],
+    ['the value 0', 'default 0;\n', "script-src 'self'"],
+    ['the value 11', 'default 11;\n', "script-src 'self'"],
+  ])('script-src with %s', async (_name, body, expected) => {
+    const appD = wasmAppD(body);
+    const stack = await layout(appD);
+    try {
+      await start(stack);
+      expect(nginxTest(stack.dir).output).toMatch(/syntax is ok/);
+      const policy = await policyOf(stack, '/');
+      expect(scriptSrc(policy)).toBe(expected);
+      expect(policy).not.toContain('evil.example');
+      expect(policy).toContain("style-src 'self' 'unsafe-inline';");
+      const docs = await policyOf(stack, '/api/docs');
+      expect(docs).not.toContain('wasm');
+      expect(scriptSrc(docs)).toBe("script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net");
+    } finally {
+      await stop(stack);
+      rmSync(appD, { recursive: true, force: true });
+    }
+  });
 });

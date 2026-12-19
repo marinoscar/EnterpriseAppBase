@@ -1317,8 +1317,9 @@ Files: `infra/nginx/app.d/csp/`, [`connect-src.conf.example`](../infra/nginx/app
 
 1. **Add sources to a directive**: copy the example to `app.d/csp/connect-src.conf` (also `img-src`, `media-src`, `font-src`, `style-src`) and write one line, `default " wss://realtime.example.com";`, with a leading space. It is appended to that directive of the default policy.
 2. **Add a directive the policy lacks** (`frame-src`, `child-src`) in `app.d/csp/extra.conf`: `default "; frame-src https://www.youtube.com";`. A repeated directive is ignored by browsers, so this cannot widen a directive the policy already has.
-3. **What is deliberately not open**: `script-src`, `default-src`, `object-src`, `base-uri`, `form-action` and `frame-ancestors` have no hook, and the `/api/docs` policy is not extended. Widening those is an edit of the policy, not an include. The reference file is [`csp.conf`](../infra/nginx/csp.conf).
-4. **Check it**: `nginx -t` on the composed configuration (the CI step, or `runInfraConformance`).
+3. **Allow WebAssembly**: copy [`wasm-unsafe-eval.conf.example`](../infra/nginx/app.d/csp/wasm-unsafe-eval.conf.example) to `app.d/csp/wasm-unsafe-eval.conf`, holding one line, `default 1;`. It adds `'wasm-unsafe-eval'` to `script-src`, which allows WebAssembly compilation only (no JavaScript eval, no inline script, no other origin). Any other value adds nothing. It is a switch, not a `script-src` hook (#1252).
+4. **What is deliberately not open**: `script-src` (beyond that one switch), `default-src`, `object-src`, `base-uri`, `form-action` and `frame-ancestors` have no hook, and the `/api/docs` policy is not extended. Widening those is an edit of the policy, not an include. The reference file is [`csp.conf`](../infra/nginx/csp.conf).
+5. **Check it**: `nginx -t` on the composed configuration (the CI step, or `runInfraConformance`).
 
 ### Check an app compose overlay, a compose mode or a single-file mount
 

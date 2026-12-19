@@ -106,6 +106,7 @@ describe('syncInfra() with the compose, nginx and env fragments', () => {
         'infra/nginx/app.d/locations/.gitkeep',
         'infra/nginx/app.d/csp/.gitkeep',
         'infra/nginx/app.d/csp/connect-src.conf.example',
+        'infra/nginx/app.d/csp/wasm-unsafe-eval.conf.example',
         'infra/nginx/app.d/locations/stream-route.conf.example',
       ]),
     );
