@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Pack check for the platform packages (issue #690), run by
-// .github/workflows/packages.yml after `npm run build:packages`.
+// .github/workflows/ci.yml after `npm run build:packages`.
 //
 // For each package, `npm pack --dry-run --json` lists exactly what would be
 // published. The tarball must contain:

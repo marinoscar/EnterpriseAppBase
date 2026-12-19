@@ -22,7 +22,7 @@ here.
 13. [Consumer smoke (packed and published packages)](#consumer-smoke-packed-and-published-packages)
 14. [Mocking OAuth](#mocking-oauth)
 15. [Writing a new test](#writing-a-new-test)
-16. [CI](#ci)
+16. [CI: what runs when](#ci-what-runs-when)
 17. [Common issues](#common-issues)
 
 ## Overview
@@ -31,14 +31,14 @@ here.
 |---|---|---|---|---|
 | API unit | `apps/api/src/**/*.spec.ts` | Jest, `@nestjs/testing`, mocked dependencies | `npm test --workspace=api` | `api-test` (2 shards) |
 | API integration | `apps/api/test/**/*.integration.spec.ts` (60 files) | Full `AppModule` on Fastify, Supertest, **mocked** Prisma | `npm test --workspace=api` | `api-test` |
-| API real-Postgres | `**/*.db.spec.ts` (26 files) | A real, migrated PostgreSQL 16; `pg_dump`/`pg_restore` for backup suites | `npm run test:db --workspace=api` | `smoke` |
-| API real-GreptimeDB | `packages/platform-api/src/telemetry/telemetry.greptime.spec.ts` | A real, disposable GreptimeDB standalone | `npm run test:greptime --workspace=@marinoscar/platform-api` | `greptime-test` |
+| API real-Postgres | `**/*.db.spec.ts` (26 files) | A real, migrated PostgreSQL 16; `pg_dump`/`pg_restore` for backup suites | `npm run test:db --workspace=api` | `api-db` (3 shards) |
+| API real-GreptimeDB | `packages/platform-api/src/telemetry/telemetry.greptime.spec.ts` | A real, disposable GreptimeDB standalone | `npm run test:greptime --workspace=@marinoscar/platform-api` | `greptime` |
 | Web | `apps/web/src/**/*.test.{ts,tsx}` | Vitest, jsdom, React Testing Library, MSW | `npm run test:run --workspace=web` | `web-test` (6 shards) |
-| CLI | `apps/cli/src/**/*.test.{ts,tsx}` | Vitest, Node environment | `npm run test:run --workspace=cli` | `build` |
+| CLI | `apps/cli/src/**/*.test.{ts,tsx}` | Vitest, Node environment | `npm run test:run --workspace=cli` | `apps` and `docs` |
 | End-to-end | `tests/e2e/specs/*.spec.ts` | Playwright against the running Compose stack, `/testing/login` bypass | `cd tests/e2e && npm test` | none (run locally) |
 | Visual regression | `tests/visual/specs/*.spec.ts` | Playwright, pinned Chromium, a Vite harness; no API or database | see [Visual regression](#visual-regression) | `visual` |
 | Worker cycle e2e | `apps/api/scripts/worker-cycle-e2e.mjs` (+ `worker-e2e/`) | The compiled API on a real PostgreSQL, the packaged node CLI (`node enroll`, `node register`, `node start`) with one test executor, no Docker daemon: enrol, claim, run, settle, result persisted, the job-scoped credential held in node memory only and revoked on settle (#881) | `npm run test:worker-e2e --workspace=api` (after `build`, `prisma:migrate`, `prisma:seed`) | `worker-e2e` |
-| Consumer smoke | `tests/consumer-smoke/{api,web}` | The platform packages installed from tarballs, npm or a GitHub release into minimal apps outside the repository; `node:test`, Vitest | `npm run smoke:consumer` | `pack-smoke` (packages.yml), `github-release` and `registry-smoke` (release.yml) |
+| Consumer smoke | `tests/consumer-smoke/{api,web}` | The platform packages installed from tarballs, npm or a GitHub release into minimal apps outside the repository; `node:test`, Vitest | `npm run smoke:consumer` | `pack-smoke` (ci.yml), `github-release` and `registry-smoke` (release.yml) |
 
 Only `*.db.spec.ts` needs a database; the integration tier mocks `PrismaService`.
 
@@ -416,7 +416,7 @@ optional directory to save each exported file to, for manual inspection.
 
 ### In CI
 
-`greptime-test` (see [CI](#ci)) starts the same image directly with `docker
+The `greptime` job (see [CI: what runs when](#ci-what-runs-when)) starts the same image directly with `docker
 run`, not a `services:` container: GitHub Actions' `services:` block cannot
 pass GreptimeDB the `--user-provider` argument its reader/admin split needs,
 so the job starts it as an explicit step and polls its `/health` endpoint
@@ -785,7 +785,7 @@ baseline that changes on a screen your branch did not touch is a finding.
 
 ### In CI
 
-The `visual` job runs the same binary without `--update-snapshots` and
+The `visual` job (selected by the `visual` flag) runs the same binary without `--update-snapshots` and
 uploads `tests/visual/playwright-report/` on every run; the report embeds the
 expected, actual and diff images.
 
@@ -878,31 +878,83 @@ Conventions:
 - On the web, query by role, label or text; use `getByTestId` only as a last
   resort; use `userEvent` over `fireEvent`; `await waitFor(...)` for async UI.
 
-## CI
+## CI: what runs when
 
-`.github/workflows/ci.yml` runs on pushes and pull requests to `main`:
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`, nightly
+(03:40 UTC) and by hand. A first job, `changes`, runs `scripts/ci/changes.mjs`.
+It maps the files a pull request changes to flags, and each job runs only when
+its flag is set. Every other job needs only `changes`, so all selected jobs
+start at once.
 
-| Job | Does |
-|---|---|
-| `build` (Build & Test) | `npm ci`, Prisma generate, typecheck for api/web/cli, CLI tests, CLI build |
-| `api-test` | `npm test --workspace=api -- --shard=N/2`, two shards |
-| `web-test` | `npm run test:run --workspace=web -- --shard=N/6`, six shards |
-| `openapi` | Typecheck the dump script, `npm run openapi:dump`, Spectral lint |
-| `smoke` | PostgreSQL 16 service; build the API; `prisma:migrate`; `test:db` (with `NODE_ENV=test`); seed twice (proves idempotency); boot `dist/main.js` and check health and `/api/openapi.json` |
-| `greptime-test` | `docker run` a GreptimeDB standalone (not a `services:` container — see [above](#api-real-greptimedb-tests)), wait for `/health`, then `test:greptime` in the api workspace and in `@marinoscar/platform-api` (the telemetry slice's specs, since #703) |
-| `visual` | The visual suite in the pinned Playwright container |
+| Job | Runs | Flag |
+|---|---|---|
+| `api` | `db:compose:check`, typecheck, `prisma:typecheck`, OpenAPI typecheck, dump and Spectral lint | `api` |
+| `api-test` (2 shards) | `npm test --workspace=api` | `api` |
+| `api-db` (3 shards) | `npm run test:db --workspace=api` on PostgreSQL 16 | `api_db` |
+| `smoke` | Build, `prisma:migrate`, `db:check`, `db:check:database`, `db:drift`, seed twice, boot `dist/main.js` | `api_db` |
+| `worker-e2e` | The worker cycle e2e (`npm run test:worker-e2e --workspace=api`) | `worker` |
+| `greptime` | A GreptimeDB container, then `test:greptime` ([details](#api-real-greptimedb-tests)) | `greptime` |
+| `web-test` (6 shards) | `npm run test:run --workspace=web` | `web` |
+| `visual` | The [visual suite](#visual-regression) in the pinned Playwright container | `visual` |
+| `apps` | Web typecheck, the CLI suite and build, stack-agent | `web`, `cli`, `stack_agent` |
+| `infra` | `platform:infra:sync --check`, `nginx -t`, collector config, compose rendering | `infra` |
+| `docs` | The docs-links, assistant-config and permission-catalog specs, `check:slices-doc`, the CLI suite, the worker env table test | `docs` |
+| `packages-build` | Typecheck and lint of the packages, slice peers, closed lists, slices doc, pack check, smoke imports | `package_checks` |
+| `packages-test` | One matrix entry per changed package and its dependents | the generated package matrix |
+| `package-docs` | TypeDoc and the README outline | `package_docs` |
+| `single-instance` | `npm run check:single-instance` ([DEVELOPMENT.md](DEVELOPMENT.md#single-instance-dependencies)) | `single_instance` |
+| `changeset-check` | `changeset status` (pull requests only) | `changeset` |
+| `pack-smoke` | The [consumer smoke](#consumer-smoke-packed-and-published-packages) against packed tarballs | `consumer` |
+| `starter` | The starter against the tarballs (`db`) and `new-project.mjs create` (`create`) | `starter` |
+| `ci-passed` (`CI passed`) | Fails when any selected job failed; a skipped job is fine | always |
 
-`test:db` runs after migration and before seeding, so the suites see a
-freshly migrated, unseeded database. The Playwright e2e suite is not in CI.
+Require `CI passed` in branch protection. It is the one check that stays
+stable while jobs are added, renamed or skipped.
 
-`.github/workflows/packages.yml` runs the platform-package jobs on the same
-triggers:
+The Playwright e2e suite is not in CI. `deploy-e2e.yml` and
+`visual-baselines.yml` keep their own triggers.
 
-| Job | Does |
-|---|---|
-| `packages` (Build, lint & test packages) | `npm ci`, build, typecheck, boundary lint and tests of the six `packages/platform-*`, pack check, smoke imports |
-| `single-instance` | `npm ci`, then `npm run check:single-instance`: one copy of each single-instance library in `package-lock.json` and as resolved from every workspace (see [DEVELOPMENT.md](DEVELOPMENT.md#single-instance-dependencies)) |
-| `pack-smoke` | On pushes to `main` and pull requests that touch the packages: build, `npm pack` the six, then the [consumer smoke](#consumer-smoke-packed-and-published-packages) for `api` and `web` against the tarballs |
+### How change detection works
+
+- `classify(file)` in `scripts/ci/changes.mjs` returns the flags one path selects.
+  A change to a platform package selects its dependents (`PACKAGES`,
+  `PACKAGE_APP_IMPACT`); a test-only change selects only that package's tests.
+- **Safety rule.** A file that matches no rule selects everything. A new
+  top-level folder makes CI slower, never blind.
+- Pushes to `main`, the nightly schedule and manual runs run every job. Changes
+  to `scripts/ci/`, `.github/actions/`, the workflows and the root manifests
+  also run everything.
+- The run summary lists each flag and the files that set it.
+
+See what a branch would run:
+
+```bash
+node scripts/ci/changes.mjs --base origin/main
+node scripts/ci/changes.mjs --files apps/web/src/App.tsx   # a given list
+node --test scripts/ci/changes.test.mjs                     # the detector's own tests (run first in CI)
+```
+
+### Add a rule or a job
+
+1. Add or adjust the path rule in `classify()`, narrow enough that it does not
+   swallow unrelated paths.
+2. Add a case to `scripts/ci/changes.test.mjs`.
+3. For a new job, add a flag to `FLAGS`, gate the job with
+   `if: needs.changes.outputs.<flag> == 'true'`, give it `needs: changes` only,
+   and add it to `ci-passed`'s `needs`.
+
+### Cache and speed rules
+
+- The `./.github/actions/setup` composite action restores `node_modules`
+  (keyed on the lockfile and the runner image) and the packages' `dist/`
+  (keyed on the package sources). Use it instead of `npm ci` and
+  `npm run build:packages`.
+- Never add `on.paths` to `ci.yml`: it would gate every job. Per-job selection
+  belongs in `changes.mjs`.
+- No serial `needs:` chains between jobs; they run side by side.
+- Shard a suite rather than let one job pass about 3 minutes.
+- Run a suite in exactly one job and one workflow. Release's `publish-dry-run`
+  does not re-run the package tests.
 
 `.github/workflows/release.yml` runs the consumer smoke twice more:
 `github-release` on the tarballs it attaches to the GitHub release

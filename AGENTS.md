@@ -6,7 +6,7 @@ Shared rules for AI assistants working on this codebase (loaded by OpenCode, and
 
 This repository is a template: teams fork it to get a production-grade foundation for an enterprise web app.
 Stack: React 19 + MUI (web), NestJS 11 on Fastify + Prisma 7 + Zod (API), PostgreSQL 16, Commander + ink (`appctl` CLI), Nginx same-origin, OpenTelemetry + Pino, Docker Compose, Node 24.
-Start at [README.md](README.md) and [docs/README.md](docs/README.md) (index, with a "Doc map by task").
+Start at [README.md](README.md) and [docs/README.md](docs/README.md) (index and "Doc map by task").
 
 ## Repository structure
 
@@ -36,49 +36,49 @@ Full index: [docs/README.md](docs/README.md). The most used:
 - Testing tiers, helpers, conformance: [docs/TESTING.md](docs/TESTING.md)
 - Extending a slice, recipes per extension point: [docs/EXTENDING.md](docs/EXTENDING.md)
 - Slice catalog: [docs/SLICES.md](docs/SLICES.md); renaming a fork: [docs/RENAMING.md](docs/RENAMING.md)
-- Specs, recipes and runbooks: [docs/README.md](docs/README.md#runbooks); `appctl`: [apps/cli/README.md](apps/cli/README.md)
+- Specs, recipes, runbooks: [docs/README.md](docs/README.md#runbooks); `appctl`: [apps/cli/README.md](apps/cli/README.md)
 
 ## Working with a small context window
 
 - Read docs by section: `grep -n '^#' <file>` for headings, then Read with `offset`/`limit`.
-- Never read `docs/ARCHITECTURE.md`, `docs/SECURITY-ARCHITECTURE.md` or a spec whole.
-- Use one subagent at a time; hand it the doc section to read, not the whole doc.
+- Never read ARCHITECTURE.md, SECURITY-ARCHITECTURE.md or a spec whole.
+- Use one subagent at a time; hand it the doc section, not the whole doc.
 - Area rules are in the nested `AGENTS.md` of the folder you work in.
 
 ## MANDATORY: No real people, companies or user material
 
 - **Never reuse material a user shares** (documents, notes, transcripts, screenshots) anywhere in the repo, issues, PRs or commits.
 - **No real people, companies, organizations or products as examples.** Use invented placeholders (`Person A`, `Org Alpha`, `Product X`, `@example.test`). Exempt only: named vendor integrations and legal/authorship metadata.
-- Detail and the full placeholder list: [docs/AI-ASSISTANTS.md](docs/AI-ASSISTANTS.md#no-real-people-companies-or-user-material).
+- Full list: [docs/AI-ASSISTANTS.md](docs/AI-ASSISTANTS.md#no-real-people-companies-or-user-material).
 
 ## MANDATORY: Issue-Driven Development
 
-Every feature and bug fix is tracked by a GitHub issue, filed **before** implementation planning is finalized (features) or the fix starts (bugs), and before any worktree or branch is created. `gh issue create` inside the repo infers the repository.
+Every feature and bug fix is tracked by a GitHub issue, filed **before** planning is finalized (features) or the fix starts (bugs), and before any worktree or branch exists.
 
 - **New feature**: `gh issue create --template feature_request.yml` (real problem, solution, component, priority, not placeholders). **Larger initiative**: `--template epic.yml`; children reference the epic.
 - **Bug fix**: `--template bug_report.yml` (reproduction, expected vs. actual, component, logs).
 - **Platform gap seen from an app**: `--template seam_request.yml` instead of editing platform code.
-- Link the work with `Fixes #<n>` / `Relates to #<n>` in commits and the PR. Feature and bug work only; `chore`/`docs`/`refactor` need no issue.
+- Link with `Fixes #<n>` / `Relates to #<n>` in commits and the PR. `chore`/`docs`/`refactor` need no issue.
 
 ## MANDATORY: Worktree-Based Feature Development
 
 The main checkout stays on `main`. Every feature or fix is developed in a Git worktree.
 
 - Worktrees live under `worktrees/<short-name>` (git-ignored); branches `<type>/<short-name>`. The **main agent** creates them after the issue exists: `git worktree add worktrees/<short-name> -b <type>/<short-name>`.
-- All development and commits happen inside the worktree. To finish: commit, then `git worktree remove worktrees/<short-name>`; the branch remains for the PR.
+- Develop and commit inside the worktree. To finish: commit, then `git worktree remove worktrees/<short-name>`; the branch remains.
 - Never work on a feature in the main checkout. One worktree per branch; reuse an existing one.
 - **Exception**: when the environment has already put you on a designated branch, work there.
 - Do not open PRs unless asked.
 
 ## MANDATORY: Commit rules
 
-- **Commit early, commit often**: small, coherent, one intent. No unrelated refactors, repo-wide formatting or dependency upgrades.
+- **Commit early and often**: small, one intent. No unrelated refactors, repo-wide formatting or dependency upgrades.
 - **A behaviour change carries its tests** in the same commit or the next one.
 - **Format** (Conventional Commits): `<type>(<scope>): <short imperative summary>`.
 - Types: `feat`, `fix`, `refactor` (no behaviour change), `test`, `docs`, `chore`.
 - Scopes: `api` `web` `cli` `db` `infra` `auth` `ai` `jobs` `nodes` `storage` `notifications` `ui` `core` `docs` `tests`.
 - **Sequence**: `git status`, `git diff`, stage intentionally, `git commit`, `git status`.
-- **Tests not run**: still commit, and say so in the body (`Notes: tests not run (DB env not available).`).
+- **Tests not run**: still commit; say so in the body (`Notes: tests not run (DB env not available).`).
 
 ## MANDATORY: Settings UI Pattern
 
@@ -93,7 +93,7 @@ Every settings surface, admin or per-user, is a **registry-driven hub**. Detail:
    - `organizations:read` → `identity/organizations/organizations-admin.controller.ts` (system permission; `Organizations` card, `feature: 'orgs'`)
    - `org_settings:read` → `settings/org-settings.controller.ts` (org permission; `Organization settings` card, `feature: 'orgs'`); `org_settings:write` gates the controls
    (all under `packages/platform-api/src/`)
-   Identity cards ship as data (`identityAdminSections`, `identityUserSettingsSections` of `@marinoscar/platform-web/identity/ui`); the app's registries spread them. Writes are gated inside the page, not by a second card permission.
+   Identity cards ship as data (`identityAdminSections`, `identityUserSettingsSections`); the app's registries spread them. Writes are gated inside the page.
 4. **Reuse `SettingsHub` from `@marinoscar/platform-web/settings/ui`** (`packages/platform-web/src/settings/ui/SettingsHub.tsx`). Never fork it. `/settings` (`apps/web/src/pages/UserSettingsHubPage.tsx`) is a binding over the same component `/admin/settings` uses.
 5. **The five coupled breakpoint gates move together or not at all** ([spec](docs/specs/settings-ui.md#breakpoint-gates)); all live in `packages/platform-web/src/`:
    1. `ShellLayout`'s `showRail` (`up('sm')`), `shell/ui/ShellLayout.tsx`
@@ -128,6 +128,15 @@ Design: [docs/specs/ai-platform.md](docs/specs/ai-platform.md). Recipe: [package
 
 Guardrails: conformance suites `ai-kill-switch`, `ai-rbac-matrix`, `ai-secret-egress`, `ai-key-policy`, `ai-jobs-server-only`, `ai-no-sdk-leak`, `ai-orchestration-boundary` and web suite `settings-ai-cards` discover routes, job types and cards automatically; an opt-out needs a written reason.
 
+## MANDATORY: CI stays scoped and fast
+
+Rules: [docs/TESTING.md](docs/TESTING.md#ci-what-runs-when).
+
+- Every `ci.yml` job is gated by a flag from `scripts/ci/changes.mjs` and needs only `changes`.
+- A new job or top-level path gets a `classify()` rule and a case in `scripts/ci/changes.test.mjs`. Never widen a rule; never add `on.paths` to `ci.yml`.
+- Use `./.github/actions/setup`, not `npm ci`. Shard a suite past ~3 minutes; run it in one job only.
+- `CI passed` is the required check.
+
 ## MANDATORY: Invariants that are easy to break
 
 Each is enforced by tests.
@@ -144,26 +153,25 @@ Each is enforced by tests.
 
 ## Architecture principles
 
-1. **Separation of concerns**: the UI handles presentation only; the API handles all business logic and authorization.
+1. **Separation of concerns**: the UI only presents; the API owns business logic and authorization.
 2. **Same-origin hosting**: UI at `/`, API at `/api`, API reference (Scalar) at `/api/docs`.
 3. **Security by default**: every endpoint declares `@Auth()` unless deliberately public. There is no global JWT guard (the platform's only `APP_GUARD` is `MaintenanceGuard`, first; an app may add a global guard such as a throttler only by listing it with a reason in the `host` conformance suite's `allowedAppGuards`), so a route without `@Auth()` is public.
-4. **API-first**: all business logic lives in the API layer.
+4. **API-first**: all business logic lives in the API.
 
 ## Security guidelines
 
-- Deployment secrets come from environment variables (`infra/compose/.env.example`), never from code.
+- Deployment secrets come from environment variables, never code.
 - Storage, AI, Web Push (VAPID) and SMTP are configured at runtime in the admin UI and must **never** get environment variables (no `STORAGE_PROVIDER`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `OPENAI_API_KEY` or equivalent). Two sources of truth is the failure this prevents.
 - The telemetry store connection is runtime-configured at `/admin/settings/telemetry`; `GREPTIME_*` is only the deployment default ([telemetry.md §8](docs/specs/telemetry.md#8-runtime-connection)).
 - Runtime-configured credentials are encrypted with `SECRETS_ENCRYPTION_KEY` before storage.
 - The access JWT (15 minutes) is read only from `Authorization: Bearer`. The only cookie is the HttpOnly `refresh_token`, rotated on use.
-- Validate input on every endpoint (Zod). Profile-image uploads: images only, size and type limits.
+- Validate input on every endpoint (Zod). Profile images: images only, size and type limits.
 - The email allowlist restricts access; `INITIAL_ADMIN_EMAIL` bypasses it.
 
 ## Environment variables
 
 - [`infra/compose/.env.example`](infra/compose/.env.example) is the reference; do not duplicate it.
 - `DATABASE_URL` is built at runtime from `POSTGRES_*`: use `npm run prisma:*`, never bare `npx prisma`.
-- Never add an environment variable for runtime-configured features.
 - `.env.example` is generated: a platform variable goes in `packages/platform-infra/env/base.env.example`, an app variable in `infra/compose/app.env.example`, then `npm run platform:infra:sync`.
 - **Never add a commented `# KEY=value` line to `.env.example`**: the CLI's `parseEnvExample` reads it as a declared variable and fails the env-spec test. Document `MAINTENANCE_MODE` values as prose; the file already has exactly one commented default for it.
 
@@ -189,12 +197,12 @@ npm run test:run --workspace=web            # also cli; typecheck: npm run typec
 npm run openapi:dump && npm run openapi:lint
 ```
 
-App: http://localhost:3535; API reference: http://localhost:3535/api/docs.
+App: http://localhost:3535; API reference: /api/docs.
 
 ## Testing requirements
 
-- Unit tests for isolated logic; integration tests for API + RBAC flows; real-database tests (`*.db.spec.ts`) where mocked Prisma cannot prove the behaviour; frontend component and hook tests; mock OAuth in CI. Details: [docs/TESTING.md](docs/TESTING.md).
+- Unit tests for isolated logic; integration tests for API + RBAC flows; real-database tests (`*.db.spec.ts`) where mocked Prisma cannot prove the behaviour; frontend component and hook tests; mock OAuth in CI. [docs/TESTING.md](docs/TESTING.md).
 
 ## Subagents
 
-Delegate development work to the matching agent in `.opencode/agents/` (OpenCode) or `.claude/agents/` (Claude Code): `backend-dev`, `frontend-dev`, `database-dev`, `testing-dev`, `docs-dev`, `ops-dev` (container rebuilds, migrations, typecheck). Multi-domain work runs them in sequence (database, backend, frontend, testing, docs). Do not write controllers, services, components, Prisma schema, migrations, tests or docs directly; reading, planning and simple commands are fine. `ops-dev` never performs state-changing git operations; the main agent does those.
+Delegate development work to the matching agent in `.opencode/agents/` or `.claude/agents/`: `backend-dev`, `frontend-dev`, `database-dev`, `testing-dev`, `docs-dev`, `ops-dev` (container rebuilds, migrations, typecheck). Multi-domain work runs them in sequence (database, backend, frontend, testing, docs). Do not write controllers, services, components, schema, migrations, tests or docs directly; reading, planning and simple commands are fine. `ops-dev` never runs state-changing git operations; the main agent does.

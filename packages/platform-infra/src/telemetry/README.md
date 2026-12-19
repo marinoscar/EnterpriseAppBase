@@ -80,7 +80,7 @@ service:
       exporters: [otlphttp/greptime]
 ```
 
-The validated fixture overlay that adds a `metrics/app` pipeline is [`test/fixtures/metrics-app.overlay.yaml`](../../test/fixtures/metrics-app.overlay.yaml): the package tests merge it over the platform file, and CI's `collector-config` job runs `otelcol validate` over the base plus every shipped overlay with the pinned collector. Steps for an operator: [runbook section 2.4](../../../../docs/runbooks/telemetry.md#24-add-your-own-collector-pipelines-app-overlay).
+The validated fixture overlay that adds a `metrics/app` pipeline is [`test/fixtures/metrics-app.overlay.yaml`](../../test/fixtures/metrics-app.overlay.yaml): the package tests merge it over the platform file, and CI's `infra` job runs `otelcol validate` over the base plus every shipped overlay with the pinned collector. Steps for an operator: [runbook section 2.4](../../../../docs/runbooks/telemetry.md#24-add-your-own-collector-pipelines-app-overlay).
 
 ### `platform-infra sync`
 
@@ -116,7 +116,7 @@ The collector config is the observability pipeline itself: OTLP in, credential-b
 
 ## Conformance suite
 
-**Check 8, infra drift**, is `platform-infra sync --check`: it fails when a generated file differs from the package or from `infra/platform-infra.lock.json`, naming the file and the fix. It runs as a CI step in the reference app (`npm run platform:infra:sync -- --check`) and in the package's own tests (`sync.test.ts`, `cli.test.ts`). The collector configuration is validated by CI's `collector-config` job (`otelcol validate` over the base plus every shipped overlay, with the image the compose file pins), and `collector-overlay.test.ts` proves the list-replacement rule. The slice's other checks (1 to 6) are the API's: [API README](../../../platform-api/src/telemetry/README.md#conformance-suite).
+**Check 8, infra drift**, is `platform-infra sync --check`: it fails when a generated file differs from the package or from `infra/platform-infra.lock.json`, naming the file and the fix. It runs as a CI step in the reference app (`npm run platform:infra:sync -- --check`) and in the package's own tests (`sync.test.ts`, `cli.test.ts`). The collector configuration is validated by CI's `infra` job (`otelcol validate` over the base plus every shipped overlay, with the image the compose file pins), and `collector-overlay.test.ts` proves the list-replacement rule. The slice's other checks (1 to 6) are the API's: [API README](../../../platform-api/src/telemetry/README.md#conformance-suite).
 
 ## Upgrade notes
 

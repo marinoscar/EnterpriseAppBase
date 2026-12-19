@@ -180,7 +180,7 @@ None.
 
 ## Infra
 
-None. No environment variables. In CI the packages must be built before the app's Jest run (`npm run build:packages`; every job in `ci.yml` does it).
+None. No environment variables. In CI the packages must be built before the app's Jest run (`npm run build:packages`; every `ci.yml` job does it through `./.github/actions/setup`).
 
 ## Observability
 

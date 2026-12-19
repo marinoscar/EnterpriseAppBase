@@ -561,7 +561,7 @@ validated namespace per key
 ([identity README](../packages/platform-api/src/identity/README.md#app-metadata-on-users-and-organizations)).
 Metadata is not a secret store and a document may not exceed 16 KiB.
 
-`npm run db:compose:check --workspace=api` (CI, in the `build` job) fails when
+`npm run db:compose:check --workspace=api` (CI, in the `api` job) fails when
 `prisma/schema/` differs from a fresh compose: either a fragment changed
 without re-composing, or a generated file was edited by hand. Re-run
 `db:compose` and commit the result. Raw-SQL partial unique indexes stay in the
@@ -739,10 +739,10 @@ How to document a package or slice so `check:package-docs` passes is in
 [PACKAGES.md](PACKAGES.md).
 
 Run `dev:packages` in its own terminal alongside the app dev servers. CI
-builds the packages right after `npm ci` in every job
-(`.github/workflows/ci.yml`), and `.github/workflows/packages.yml` adds the
-lint, the tests, a pack check (`scripts/check-package-pack.mjs`) and smoke
-imports.
+restores the built packages in every job through `./.github/actions/setup`,
+and the package jobs of `.github/workflows/ci.yml` add the lint, the tests, a
+pack check (`scripts/check-package-pack.mjs`) and smoke imports. Which jobs run
+for a change: [TESTING.md, CI: what runs when](TESTING.md#ci-what-runs-when).
 
 **Rules.**
 
@@ -845,8 +845,8 @@ required peer, npm auto-installed a second fastify next to the exact version
 
 Exit codes: 0 clean, 1 duplicates, 2 usage error (unknown flag, missing
 lockfile, or no `node_modules` without `--lockfile-only`). The
-`single-instance` job in `.github/workflows/packages.yml` runs it after
-`npm ci` on every pull request.
+`single-instance` job in `.github/workflows/ci.yml` runs it when a manifest,
+the lockfile or the script changes (and on every push to `main`).
 
 **Guarded names** (`SINGLE_INSTANCE_PACKAGES` in the script):
 `@nestjs/common`, `@nestjs/core`, `@nestjs/swagger`, `@nestjs/config`,
@@ -887,7 +887,7 @@ and released by `.github/workflows/release.yml`; the procedure is
 
 - **When.** Every pull request that changes a file under
   `packages/platform-*/` adds a changeset. The `changeset-check` job in
-  `.github/workflows/packages.yml` fails it otherwise. App-only, docs-only and
+  `.github/workflows/ci.yml` fails it otherwise. App-only, docs-only and
   infrastructure-only pull requests need none.
 - **How.** `npx changeset` from the repository root: pick the packages, the
   bump and a one-line summary written for the people upgrading an app. Commit

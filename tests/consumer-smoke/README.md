@@ -51,7 +51,7 @@ node tests/consumer-smoke/run.mjs --from release 0.1.0-next.0               # th
 
 | Job | Workflow | Source |
 |---|---|---|
-| `pack-smoke` | `.github/workflows/packages.yml`, pushes to main and pull requests that touch the packages | packed tarballs |
+| `pack-smoke` | `.github/workflows/ci.yml`, when the packages or the harness change (and on every push to main) | packed tarballs |
 | `github-release` | `.github/workflows/release.yml`, once per final version | packed tarballs, then the api project from the release URLs |
 | `registry-smoke` | `.github/workflows/release.yml`, after a real npm publish | the published version, with `npm audit signatures` |
 
