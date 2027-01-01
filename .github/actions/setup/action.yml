@@ -1,0 +1,80 @@
+name: Setup workspace
+description: >-
+  Node 24, the installed dependencies and the built platform packages, from
+  cache when nothing they depend on changed. Replaces `npm ci && npm run
+  build:packages` (about 90 seconds) in every CI job; a cache hit costs about 15.
+
+inputs:
+  build:
+    description: "'true' to restore or build the platform packages' dist/ folders (most jobs import them)."
+    default: 'true'
+  prisma:
+    description: "'true' to run `prisma generate` for apps/api (the specs and the build import @prisma/client)."
+    default: 'false'
+  cache-suffix:
+    description: Extra cache-key text, for a job that runs in a container (different OS libraries).
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+
+    # node_modules is keyed on the lockfile and the runner image: a native
+    # binary (Prisma engines, esbuild, rollup) built for one image is never
+    # restored on another. Saved right after `npm ci`, before any job writes
+    # its own caches into node_modules/.
+    - id: image
+      shell: bash
+      run: echo "os=${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}" >> "$GITHUB_OUTPUT"
+
+    - id: deps
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: deps-v1-${{ runner.os }}-${{ steps.image.outputs.os }}${{ inputs.cache-suffix }}-${{ hashFiles('package-lock.json') }}
+
+    - if: steps.deps.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --no-audit --no-fund
+
+    - if: steps.deps.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: ${{ steps.deps.outputs.cache-primary-key }}
+
+    # The packages' dist/ is a pure function of their sources, configs and
+    # the lockfile. An app-only change restores it instead of re-running tsc
+    # over seven packages.
+    - id: dist
+      if: inputs.build == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/platform-*/dist
+        key: pkgdist-v1-${{ hashFiles('package-lock.json', 'tsconfig.base.json', 'packages/platform-*/package.json', 'packages/platform-*/tsconfig*.json', 'packages/platform-*/src/**', 'packages/platform-*/scripts/**') }}
+
+    - if: inputs.build == 'true' && steps.dist.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm run build:packages
+
+    - if: inputs.build == 'true' && steps.dist.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: packages/platform-*/dist
+        key: ${{ steps.dist.outputs.cache-primary-key }}
+
+    - if: inputs.prisma == 'true'
+      shell: bash
+      working-directory: apps/api
+      run: npx prisma generate
