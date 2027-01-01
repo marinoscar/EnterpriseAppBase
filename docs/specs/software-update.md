@@ -82,7 +82,7 @@ update-spool/                 0755
 
 - **Atomic writes.** Every file another process reads is written as a temp file in the same directory (its name does not end in `.json`) and renamed, so a reader never sees half a document and the `*.json` glob never matches a temp file.
 - **Retention.** After each request the runner keeps the newest 20 `runs/*` folders (`RUNNER_RETAINED_RUNS`) and deletes the rest. The API's rows are not purged.
-- **The request.** `payload` is `{ v: 1, kind: 'update' | 'check', runId, issuedAt, requestedBy: { userId, credentialKind }, update? }`. `update` (required for `kind: 'update'`) is `{ ref?, appVersion?, noVersionBump?, options }`. The schema is strict: an unknown key anywhere is refused. A request file over 64 KiB is refused.
+- **The request.** `payload` is `{ v: 1, kind: 'update' | 'check', runId, issuedAt, requestedBy: { userId, credentialKind }, update?, check? }`. `update` (required for `kind: 'update'`) is `{ ref?, appVersion?, noVersionBump?, options }`. `check` is `{ ref? }` and is sent only when the ref differs from the tracked one, because a runner that does not know the key rejects the request. The schema is strict: an unknown key anywhere is refused. A request file over 64 KiB is refused.
 - **The status.** `state` is `running`, `succeeded`, `failed`, `cancelled` or `rejected`. It carries `startedAt`, `heartbeatAt`, `finishedAt`, `cliName`, `cliVersion`, the `steps` (each `pending`, `running`, `ok`, `skipped` or `failed`, with start, finish, duration and detail), `currentStepId`, `progress`, `eventSeq`, `journalPath` and, at the end, `result` (`changed`, `previousSha`, `commitSha`, `durationMs`), `error` (`code`, `message`) and `rollback`.
 - **The events.** `type` is `state`, `step_start`, `step_result`, `log` or `progress`, with `stepId`, `title`, `message`, `outcome`, `durationMs` and `state` as the type needs.
 - **No secrets in the spool.** The runner redacts every value of the deployment's `.env` that the CLI marks secret (and `UPDATE_RUNNER_SECRET`) from every string before it writes a step title, detail, log line, progress line, journal path or error message, and clips each to 2000 characters (`RUNNER_LOG_LINE_MAX`). The signing secret itself is never written to the spool.
@@ -103,7 +103,7 @@ The runner judges each request in this order and stops at the first failure:
 
 A refused request is always deleted from `requests/` (so it cannot retrigger the unit for ever) and recorded as a `status.json` with `state: 'rejected'` and `error.code`. Only a request whose signature verified and whose id is unused may name its folder (`EXPIRED`); anything else goes to `runs/rejected-<time>-<id8>/`, so an unsigned file can never burn a real run's id. The API sees a rejected request as `failed` with the runner's code when the folder is the run's own, and otherwise as `RUNNER_DID_NOT_PICK_UP` once the pickup timeout passes ([§2.6](#26-the-run-state-machine)).
 
-The ref is also checked by `isValidUpdateRef` in the contract (no `..`, no leading `-`, no `@{`, no trailing `.lock`, 1 to 200 characters of `A-Za-z0-9._/-`), and the version must be semver. The API validates the same body before it records a run.
+The ref is also checked by `isValidUpdateRef` in the contract (no `..`, no leading `-`, no `@{`, no trailing `.lock`, 1 to 200 characters of `A-Za-z0-9._/-`), and the version must be `MAJOR.MINOR.PATCH` with no suffix. The API validates the same body before it records a run.
 
 ### 2.4 The option allowlist
 
@@ -123,6 +123,8 @@ The web and the API may set these eight booleans, all off by default. They are e
 The runner always runs with `nonInteractive: true`. These never cross the spool (`UPDATE_CLI_ONLY_OPTIONS`): `provisionAppRole`, `transferOwnership`, `allowReducedRole`, `rotateAppPassword`, `skipRoleProvisioning`, `allowSuperuser`, `showCredentials`, `adminUser`, `appDbUser`, `staging`. They decide database roles and credentials, so they stay with an operator at a terminal. A test asserts the form never offers one of them and that the form's labels equal the terminal UI's.
 
 `ref` defaults to the deployment's tracked ref. `appVersion` and `noVersionBump` are mutually exclusive; with neither, the CLI's own version step decides.
+
+**The release version** follows the deploy's [release version rules](vps-deploy.md#release-version-rules). The web form runs a check for the chosen ref when you leave the Version step, and judges the typed number against that check's `versionFloor`. `POST /runs` answers 400 `SOFTWARE_UPDATE_VERSION_NOT_NEWER` with `details { floor, suggestedVersion }`, before any row, job or audit event, for a number that is not above the floor it knows: the deployed version and the `versionFloor` of the latest check, counted only when that check succeeded for the ref being deployed. A runner that predates the version floor sends none: the web form says `The version could not be checked in advance.` and the run itself still judges the number.
 
 ### 2.5 The runner (`<cli> deploy runner`)
 
@@ -147,7 +149,7 @@ All four take `--root`, `--apps-root` and `--name`, with the same deployment res
 
 1. Take `runner.lock` (create with `O_EXCL`, write the pid). If another live process holds it, exit 0: that process is already draining. A stale lock (its pid is gone, or the pid no longer looks like a runner) is removed and retaken.
 2. Take the oldest request, judge it ([§2.3](#23-signing-and-verification)). A valid one is renamed into `runs/<runId>/request.json`.
-3. `kind: 'check'`: `git fetch --tags --force --prune origin` in the checkout, the remote head of the tracked ref, `git rev-list --count <deployed>..<remote>`, the 20 newest tags and the version the terminal UI would suggest next. Every git call is an argument vector through the CLI's `runCommand`, never a shell. The result is written to `check.json` and the run's `status.json` (`succeeded`, or `failed` with `CHECK_FAILED`).
+3. `kind: 'check'`: `git fetch --tags --force --prune origin` in the checkout, the remote head of `check.ref` (else the tracked ref), `git rev-list --count <deployed>..<remote>`, the 20 newest tags, the version in that commit's manifests (`remote.version`), what a new version must be above (`versionFloor`) and the automatic version (`suggestedVersion`). Every git call is an argument vector through the CLI's `runCommand`, never a shell. The result is written to `check.json` and the run's `status.json` (`succeeded`, or `failed`). A failed `check.json` carries `CHECK_FAILED`, or `UNKNOWN_REF` when the remote has no such ref.
 4. `kind: 'update'`: build `UpdateOptions` from the payload and the allowlist, wrap `runCommand` in an `AbortSignal` (the same mechanism as the terminal UI's Esc Esc), and call `runUpdate` in-process with hooks that write the spool. A 5-second timer rewrites `status.json` (the heartbeat) and a 2-second poll looks for `requests/<runId>.cancel`.
 5. After each request apply retention, then list `requests/` again until nothing new is left; release the lock.
 
@@ -268,8 +270,8 @@ The slice is `configured` when the spool directory exists and the secret is long
 |---|---|---|
 | `GET /` | read | Runner (`installed`, `info`, `problem`), deployed revision, last check, active run, `backup`, `configured` |
 | `GET /form` | read | Defaults, the eight options, the ordered steps, the confirmation word |
-| `POST /check` | write | 202 `{ runId }`; the result appears as `lastCheck` of `GET /`. 409 `NOT_CONFIGURED`, `RUNNER_NOT_INSTALLED` |
-| `POST /runs` | write | 202 `{ run, links: { self, events } }`. 400 wrong confirmation, bad ref or version, or both `appVersion` and `noVersionBump`. 409 `SOFTWARE_UPDATE_ACTIVE`, `NOT_CONFIGURED`, `RUNNER_NOT_INSTALLED` |
+| `POST /check` | write | Optional body `{ ref }`. 202 `{ runId }`; the result appears as `lastCheck` of `GET /`. 409 `NOT_CONFIGURED`, `RUNNER_NOT_INSTALLED` |
+| `POST /runs` | write | 202 `{ run, links: { self, events } }`. 400 wrong confirmation, bad ref or version, both `appVersion` and `noVersionBump`, or `SOFTWARE_UPDATE_VERSION_NOT_NEWER`. 409 `SOFTWARE_UPDATE_ACTIVE`, `NOT_CONFIGURED`, `RUNNER_NOT_INSTALLED` |
 | `GET /runs` | read | Runs, newest first (`page`, `pageSize` up to 100) |
 | `GET /runs/:id` | read | One run, reconciled first. 404 `SOFTWARE_UPDATE_RUN_NOT_FOUND` |
 | `GET /runs/:id/events?after=&limit=` | read | `{ events, nextAfter, done }` (`limit` up to 500, default 100) |

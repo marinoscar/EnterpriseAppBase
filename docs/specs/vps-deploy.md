@@ -342,14 +342,36 @@ warning, for test deployments with dummy credentials.
 
 ### Deploy-time version bump
 
+<a id="release-version-rules"></a>
+
+**Release version rules.** The CLI, the API and the web form judge a version
+with the same functions (`release-version.ts` in
+`@marinoscar/platform-contract/software-update`).
+
+- Only `MAJOR.MINOR.PATCH` is accepted. A suffix such as `-rc.1` is refused.
+- A new version is above both the version in the code to deploy and the version
+  the server runs (`app.version` in the deploy-info `info.json`). The server's
+  number is ignored when the run that wrote it did not finish (its commit is not
+  the recorded one), so a retry with the same number works.
+- The automatic version of an `update` is a minor bump when a commit since the
+  last deploy is a Conventional Commits `feat`, else a patch bump. It never
+  raises the major number, also for a breaking change; only a typed version does.
+- A version is judged as soon as it is given, and a wrong one changes nothing.
+  The terminal UI's Update screen asks for the ref, looks at the remote, then
+  asks for the version. `--app-version` is judged in `preflight` for `update`
+  and right after `checkout` for `install`.
+- `preflight` does not judge a version when there is nothing new to deploy
+  (without `--force` or `--no-cache`) or the remote cannot be reached; the
+  `version` or fetch step reports the problem.
+
 The `version` step asks for (or takes `--app-version`) the release version,
 writes it into the manifests the app chose (`createCli({ deploy: {
 versionedManifests } })`, default the four of `app-version.ts`'s
 `VERSIONED_MANIFESTS`: `apps/api`, `apps/web`, `apps/cli`, `packages/shared`)
 and the lockfile's workspace entries of those same paths, **textually**, and
 commits in the same step. **The first listed manifest is the version source**:
-the current version, and so the suggested bump and the forward-only check, are
-read from it. A manifest the app left out is neither read nor written, and its
+the version in the code, which the suggested bump and the forward-only check
+start from, is read from it. A manifest the app left out is neither read nor written, and its
 lockfile entry is byte for byte unchanged; an app whose CLI keeps its own
 version (recorded as `appctlVersion` in the state, in the deploy-info and in
 the User-Agent) leaves `apps/cli/package.json` out. The list is validated when
