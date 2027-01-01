@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
+import { releaseVersionFloor } from '@marinoscar/platform-contract/software-update';
+
 import { ensureRunner, type EnsureRunnerOptions } from './runner/ensure.js';
 import { acquireHostLock } from './host-lock.js';
 import { composeDirFor } from './app-dir.js';
@@ -90,6 +92,8 @@ import {
   stampAppVersion,
   type VersionStepResult,
 } from './version-step.js';
+import { assertMovesForward, currentVersion } from './app-version.js';
+import { deployedReleaseVersion } from './release-base.js';
 import { writeDeployInfo, type DeployInfoInput } from './deploy-info.js';
 import { ensureSpool, spoolPaths } from './runner/spool.js';
 import { collectHostFacts } from './host-facts.js';
@@ -171,7 +175,7 @@ export interface InstallOptions extends AppRoleOptions {
    * The release version to deploy, overriding the suggested patch bump.
    *
    * Rejected outright when it does not sort ABOVE the clone's current version
-   * -- see app-version.ts. Absent means "suggest the patch bump".
+   * -- see app-version.ts. Absent means the automatic bump: minor for new features, else patch.
    */
   appVersion?: string | undefined;
   /** Deploy the clone's current version unchanged: no write, no commit, no push. */
@@ -801,6 +805,15 @@ export function buildInstallSteps(): DeployStep<InstallContext>[] {
         context.checkoutPath = checkout.path;
         context.commitSha = checkout.sha;
         context.journal.line(`Checked out ${checkout.sha}`);
+
+        // Judged before the questions and the database, not at the version
+        // step: a number that cannot be used must not cost the person the
+        // answers they are about to give (#1260).
+        if (context.options.appVersion !== undefined && context.options.noVersionBump !== true) {
+          const coded = currentVersion(checkout.path);
+          const deployed = deployedReleaseVersion(context.options.deployRoot, readState(context.options.deployRoot));
+          assertMovesForward(context.options.appVersion, releaseVersionFloor(coded, deployed) ?? coded);
+        }
       },
     },
     {
@@ -1109,6 +1122,7 @@ export function buildInstallSteps(): DeployStep<InstallContext>[] {
         // files the operator never touched. See version-step.ts's header.
         const result = await runVersionStep({
           checkoutPath: checkoutPathFor(context.options.deployRoot),
+          deployedVersion: deployedReleaseVersion(context.options.deployRoot, readState(context.options.deployRoot)),
           ...(context.options.appVersion === undefined
             ? {}
             : { requested: context.options.appVersion }),

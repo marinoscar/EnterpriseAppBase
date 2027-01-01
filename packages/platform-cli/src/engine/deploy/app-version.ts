@@ -45,6 +45,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { nextReleaseVersion, releaseVersionProblem } from '@marinoscar/platform-contract/software-update';
+
 import { UsageError } from '../errors.js';
 import { appDir } from './app-dir.js';
 
@@ -247,34 +249,27 @@ export function currentVersion(checkoutPath: string, manifests?: readonly string
   return '1.0.0';
 }
 
-/** The patch bump offered to the operator. */
+/** Whether `value` is MAJOR.MINOR.PATCH. */
+export function isPlainVersion(value: string): boolean {
+  return SEMVER.test(value);
+}
+
+/** The patch bump above `current`. See `nextReleaseVersion` for the rule. */
 export function suggestNext(current: string): string {
-  const parsed = parseSemVer(current) ?? { major: 1, minor: 0, patch: 0 };
-  return formatSemVer({ ...parsed, patch: parsed.patch + 1 });
+  return nextReleaseVersion(current);
 }
 
 /**
- * Judges a proposed version against the current one.
+ * Judges a proposed version against the one it must be above.
  *
- * ⚠ REJECTS ANYTHING THAT DOES NOT SORT ABOVE THE CURRENT VERSION. A deploy
- * must never move the number backwards: two servers would then disagree about
- * which of them is newer, and the About page would report a version that
- * already meant something else.
+ * ⚠ REJECTS ANYTHING THAT DOES NOT SORT ABOVE IT. A deploy must never move the
+ * number backwards: two servers would then disagree about which of them is
+ * newer, and the About page would report a version that already meant something
+ * else.
  */
-export function assertMovesForward(proposed: string, current: string): void {
-  const next = parseSemVer(proposed);
-  if (next === undefined) {
-    throw new UsageError(
-      `${proposed} is not a version of the form MAJOR.MINOR.PATCH.`,
-    );
-  }
-
-  const now = parseSemVer(current);
-  if (now !== undefined && compareSemVer(next, now) <= 0) {
-    throw new UsageError(
-      `${proposed} does not sort above the current version ${current}. A deploy must not move the version backwards.`,
-    );
-  }
+export function assertMovesForward(proposed: string, current: string, suggested?: string): void {
+  const problem = releaseVersionProblem(proposed, current, suggested);
+  if (problem !== undefined) throw new UsageError(problem);
 }
 
 /** Escapes a literal for embedding in a RegExp. */

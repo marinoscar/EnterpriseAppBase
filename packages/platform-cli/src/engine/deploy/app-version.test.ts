@@ -166,6 +166,16 @@ describe('assertMovesForward', () => {
     expect(() => assertMovesForward('1.0.0', '1.5.0')).toThrow(/1\.0\.0/);
     expect(() => assertMovesForward('1.0.0', '1.5.0')).toThrow(/1\.5\.0/);
   });
+
+  it('says the number is taken, and which to use instead', () => {
+    expect(() => assertMovesForward('1.5.1', '1.5.1')).toThrow(
+      '1.5.1 is already taken. Use 1.5.2 or another version above 1.5.1.',
+    );
+    expect(() => assertMovesForward('1.4.0', '1.5.1', '1.6.0')).toThrow(
+      '1.4.0 is older than 1.5.1. Use 1.6.0 or another version above 1.5.1.',
+    );
+    expect(() => assertMovesForward('1.6', '1.5.1')).toThrow('1.6 is not a version. Use three numbers, such as 1.4.0.');
+  });
 });
 
 describe('writeVersion', () => {

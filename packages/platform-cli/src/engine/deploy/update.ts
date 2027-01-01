@@ -88,6 +88,7 @@ import {
   stampAppVersion,
   type VersionStepResult,
 } from './version-step.js';
+import { assertRequestedVersion, deployedReleaseVersion } from './release-base.js';
 import { writeDeployInfo, type DeployInfoInput } from './deploy-info.js';
 import { ensureSpool, spoolPaths } from './runner/spool.js';
 import { ensureRunner, type EnsureRunnerOptions } from './runner/ensure.js';
@@ -163,7 +164,7 @@ export interface UpdateOptions extends AppRoleOptions {
    * The release version to deploy, overriding the suggested patch bump.
    *
    * Rejected outright when it does not sort ABOVE the clone's current version
-   * -- see app-version.ts. Absent means "suggest the patch bump".
+   * -- see app-version.ts. Absent means the automatic bump: minor for new features, else patch.
    */
   appVersion?: string | undefined;
   /** Deploy the clone's current version unchanged: no write, no commit, no push. */
@@ -263,10 +264,16 @@ function updateDeployInfo(context: UpdateContext, at: string): DeployInfoInput {
   const state = context.state;
   const ref = context.target?.ref ?? state.ref;
   const runtime = currentRuntime(context);
+  // A run with nothing to deploy skips the version step: the server still runs
+  // what it ran, so its version and commit are carried over, not blanked.
+  const running =
+    context.unchanged === true ? deployedReleaseVersion(context.options.deployRoot, state) : undefined;
+  const version = context.version?.version ?? running;
+  const commitSha = running === undefined ? context.commitSha : state.commitSha;
   return {
     name: basename(context.options.deployRoot),
-    ...(context.version?.version === undefined ? {} : { version: context.version.version }),
-    ...(context.commitSha === undefined ? {} : { commitSha: context.commitSha }),
+    ...(version === undefined ? {} : { version }),
+    ...(commitSha === undefined ? {} : { commitSha }),
     ...(ref === undefined ? {} : { ref }),
     installedAt: state.installedAt,
     updatedAt: at,
@@ -579,6 +586,19 @@ export function buildUpdateSteps(): DeployStep<UpdateContext>[] {
       id: 'preflight',
       title: 'Check the essentials',
       async run(context) {
+        // The version first: it is the one answer a person typed, and nothing
+        // below is worth waiting for when it cannot be used (#1260).
+        if (context.options.appVersion !== undefined && context.options.noVersionBump !== true) {
+          await assertRequestedVersion({
+            deployRoot: context.options.deployRoot,
+            state: context.state,
+            ref: context.options.ref,
+            requested: context.options.appVersion,
+            rebuildAnyway: context.options.force === true || context.options.noCache === true,
+            runCommand: context.runCommand,
+          });
+        }
+
         // A LIGHT preflight, not the full doctor. DNS and certificate checks
         // are install-time concerns; a site that is already serving does not
         // need them re-litigated on every update.
@@ -1154,6 +1174,8 @@ export function buildUpdateSteps(): DeployStep<UpdateContext>[] {
         // files the operator never touched. See version-step.ts's header.
         const result = await runVersionStep({
           checkoutPath: checkoutPathFor(context.options.deployRoot),
+          deployedVersion: deployedReleaseVersion(context.options.deployRoot, context.state),
+          deployedHead: context.state.deployedHead,
           ...(context.options.appVersion === undefined
             ? {}
             : { requested: context.options.appVersion }),

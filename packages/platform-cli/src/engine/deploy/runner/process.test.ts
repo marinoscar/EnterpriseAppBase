@@ -245,6 +245,7 @@ describe('processSpool: check', () => {
       if (key.startsWith('rev-parse')) return ok('remote123\n');
       if (key.startsWith('rev-list')) return ok('3\n');
       if (key.startsWith('tag')) return ok('v1.2.0\nv1.1.0\n');
+      if (key.startsWith('show')) return ok('{"version":"1.1.0"}');
       return ok();
     });
     const state = { version: 2, repoUrl: 'u', ref: 'main', commitSha: 'dep456', bindPort: 1, deployRoot, installedAt: 'x', lastDeployedAt: 'x', lastCommand: 'install', appctlVersion: '1' };
@@ -254,11 +255,55 @@ describe('processSpool: check', () => {
 
     const check = JSON.parse(readFileSync(paths.check, 'utf8'));
     expect(check).toMatchObject({ ok: true, runId: payload.runId, deployed: { ref: 'main', sha: 'dep456' }, remote: { ref: 'main', sha: 'remote123', commitsBehind: 3, latestTags: ['v1.2.0', 'v1.1.0'] } });
-    expect(typeof check.suggestedVersion).toBe('string');
+    expect(check).toMatchObject({ suggestedVersion: '1.1.1', versionFloor: '1.1.0', remote: { version: '1.1.0' } });
     expect(statusOf(summary.handled[0]?.runDir)).toMatchObject({ kind: 'check', state: 'succeeded' });
     expect(calls.every((argv) => argv[0] === 'git')).toBe(true);
     expect(calls[0]).toEqual(['git', 'fetch', '--tags', '--force', '--prune', 'origin']);
     expect(calls.find((argv) => argv[1] === 'rev-list')).toEqual(['git', 'rev-list', '--count', 'dep456..remote123']);
+  });
+
+  /** A check of `ref` against a fake git that knows only the refs given. */
+  async function checkOf(ref: string | undefined, known: readonly string[]) {
+    const { deployRoot, paths } = makeDeployment();
+    const payload = payloadOf({ kind: 'check', ...(ref === undefined ? {} : { check: { ref } }) });
+    delete payload.update;
+    dropRequest(paths, envelopeOf(payload));
+    const calls: string[] = [];
+    const runCommand = async (argv: readonly string[]): Promise<CommandResult> => {
+      const key = argv.slice(1).join(' ');
+      calls.push(key);
+      if (key.startsWith('rev-parse')) {
+        const found = known.some((name) => key.endsWith(`/${name}^{commit}`));
+        return found ? ok('remote123\n') : { ...ok(), exitCode: 1 };
+      }
+      if (key.startsWith('show')) return ok('{"version":"9.0.0"}');
+      return ok();
+    };
+    const state = { version: 2, repoUrl: 'u', ref: 'main', commitSha: 'dep456', bindPort: 1, deployRoot, installedAt: 'x', lastDeployedAt: 'x', lastCommand: 'install', appctlVersion: '1' };
+    writeFileSync(join(deployRoot, '.appctl-deploy.json'), JSON.stringify(state));
+    const summary = await processSpool(options(deployRoot, { runCommand: runCommand as never }));
+    return { check: JSON.parse(readFileSync(paths.check, 'utf8')), calls, status: statusOf(summary.handled[0]?.runDir) };
+  }
+
+  it("looks at the request's ref instead of the tracked one", async () => {
+    const { check, calls } = await checkOf('release', ['main', 'release']);
+
+    expect(check).toMatchObject({
+      ok: true,
+      deployed: { ref: 'main' },
+      remote: { ref: 'release', sha: 'remote123', version: '9.0.0' },
+      versionFloor: '9.0.0',
+      suggestedVersion: '9.0.1',
+    });
+    expect(calls).toContain('rev-parse --verify --quiet refs/remotes/origin/release^{commit}');
+    expect(calls.some((call) => call.includes('origin/main'))).toBe(false);
+  });
+
+  it('answers UNKNOWN_REF for a ref the remote does not have', async () => {
+    const { check, status } = await checkOf('nope', ['main']);
+
+    expect(check).toMatchObject({ ok: false, error: { code: 'UNKNOWN_REF', message: 'The remote has no ref nope' } });
+    expect(status.state).toBe('failed');
   });
 
   it('reports a failed fetch as ok:false with a redacted CHECK_FAILED', async () => {

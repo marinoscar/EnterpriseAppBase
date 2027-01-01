@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-
 import type { CheckResult } from '@marinoscar/platform-contract/software-update';
 
+import { currentVersion } from '../app-version.js';
 import { nonInteractiveGitEnv } from '../checks/source.js';
-import { currentVersion, suggestNext } from '../app-version.js';
-import { deployInfoPath } from '../deploy-info.js';
-import type { Redactor } from '../journal.js';
 import type { runCommand as defaultRunCommand } from '../executor.js';
+import type { Redactor } from '../journal.js';
+import { deployedReleaseVersion, readReleaseBase, UnknownRefError } from '../release-base.js';
 import { readState } from '../state.js';
 import { checkoutPathFor } from '../version-step.js';
 
@@ -18,6 +16,8 @@ export interface CheckOptions {
   deployRoot: string;
   /** The check request's run id. */
   runId: string;
+  /** The ref to look at; absent is the tracked one. */
+  ref?: string | undefined;
   /** Every git call goes through this (argv, no shell). */
   runCommand: typeof defaultRunCommand;
   /** Redacts secrets from an error message. */
@@ -28,8 +28,8 @@ export interface CheckOptions {
 
 /**
  * What is deployed and what the remote has: a fetch, the remote head of the
- * tracked ref, how far behind the deployment is, the newest tags and the
- * version the terminal UI would suggest. Never throws: a failure is a result
+ * ref, how far behind the deployment is, the newest tags, what a new version
+ * must be above and the version an automatic bump would choose. Never throws: a failure is a result
  * with `ok: false`.
  *
  * @stability experimental
@@ -37,26 +37,25 @@ export interface CheckOptions {
 export async function runCheck(options: CheckOptions): Promise<CheckResult> {
   const now = options.now ?? (() => new Date());
   const checkout = checkoutPathFor(options.deployRoot);
-  const git = async (args: readonly string[], allowFailure = false): Promise<string | undefined> => {
+  const git = async (args: readonly string[]): Promise<string | undefined> => {
     try {
       const result = await options.runCommand(['git', ...args], {
         cwd: checkout,
         timeoutMs: 120_000,
         env: nonInteractiveGitEnv(),
         redact: options.redact,
-        ...(allowFailure ? { allowExitCodes: [1, 128] } : {}),
+        allowExitCodes: [1, 128],
       });
       return result.exitCode === 0 ? result.stdout.trim() : undefined;
-    } catch (error) {
-      if (allowFailure) return undefined;
-      throw error;
+    } catch {
+      return undefined;
     }
   };
 
   const base = { v: 1 as const, runId: options.runId, checkedAt: now().toISOString() };
   const state = safely(() => readState(options.deployRoot));
   const deployedSha = state?.deployedHead || state?.commitSha || undefined;
-  const version = deployedVersion(options.deployRoot, checkout);
+  const version = deployedReleaseVersion(options.deployRoot, state) ?? safely(() => currentVersion(checkout));
   const deployed = {
     ...(state?.ref === undefined ? {} : { ref: state.ref }),
     ...(deployedSha === undefined ? {} : { sha: deployedSha }),
@@ -64,22 +63,17 @@ export async function runCheck(options: CheckOptions): Promise<CheckResult> {
   };
 
   try {
-    await git(['fetch', '--tags', '--force', '--prune', 'origin']);
-    const ref = state?.ref;
-    if (ref === undefined) throw new Error('The deployment records no ref to compare with');
+    const release = await readReleaseBase({
+      deployRoot: options.deployRoot,
+      state,
+      ref: options.ref,
+      runCommand: options.runCommand,
+      redact: options.redact,
+    });
 
-    // A branch is `origin/<ref>`, a tag `refs/tags/<ref>`, a sha itself.
-    let remoteSha: string | undefined;
-    for (const candidate of [`refs/remotes/origin/${ref}^{commit}`, `refs/tags/${ref}^{commit}`, `${ref}^{commit}`]) {
-      remoteSha = await git(['rev-parse', '--verify', '--quiet', candidate], true);
-      if (remoteSha) break;
-    }
-    if (!remoteSha) throw new Error(`The remote has no ref ${ref}`);
-
-    const behind = await git(['rev-list', '--count', `${deployedSha ?? 'HEAD'}..${remoteSha}`], true);
+    const behind = await git(['rev-list', '--count', `${deployedSha ?? 'HEAD'}..${release.sha}`]);
     const commitsBehind = Number.parseInt(behind ?? '', 10);
-    const tags = (await git(['tag', '--sort=-creatordate'], true)) ?? '';
-    const latestTags = tags
+    const latestTags = ((await git(['tag', '--sort=-creatordate'])) ?? '')
       .split('\n')
       .map((tag) => tag.trim())
       .filter((tag) => tag.length > 0)
@@ -89,28 +83,27 @@ export async function runCheck(options: CheckOptions): Promise<CheckResult> {
       ...base,
       ok: true,
       deployed,
-      remote: { ref, sha: remoteSha, commitsBehind: Number.isFinite(commitsBehind) ? commitsBehind : 0, latestTags },
-      ...(version === undefined ? {} : { suggestedVersion: suggestNext(version) }),
+      remote: {
+        ref: release.ref,
+        sha: release.sha,
+        commitsBehind: Number.isFinite(commitsBehind) ? commitsBehind : 0,
+        latestTags,
+        ...(release.targetVersion === undefined ? {} : { version: release.targetVersion }),
+      },
+      suggestedVersion: release.suggested,
+      versionFloor: release.floor,
     };
   } catch (error) {
     return {
       ...base,
       ok: false,
-      error: { code: 'CHECK_FAILED', message: options.redact(error instanceof Error ? error.message : String(error)) },
+      error: {
+        code: error instanceof UnknownRefError ? 'UNKNOWN_REF' : 'CHECK_FAILED',
+        message: options.redact(error instanceof Error ? error.message : String(error)),
+      },
       deployed,
     };
   }
-}
-
-/** The version the deployment reports: its `info.json`, else the checkout's manifest. */
-function deployedVersion(deployRoot: string, checkout: string): string | undefined {
-  try {
-    const info = JSON.parse(readFileSync(deployInfoPath(deployRoot), 'utf8')) as { version?: unknown };
-    if (typeof info.version === 'string' && info.version.length > 0) return info.version;
-  } catch {
-    // No info.json yet: fall through to the manifest.
-  }
-  return safely(() => currentVersion(checkout));
 }
 
 function safely<T>(read: () => T): T | undefined {

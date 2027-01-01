@@ -604,13 +604,13 @@ undone by checking out the old code, so on failure `update` prints the
 previous revision and the exact command to redeploy it —
 `appctl deploy update --ref <sha> --force` — and leaves that decision to you.
 
-`--app-version <version>` overrides the suggested patch-bump version for this
-release; it's rejected if it doesn't sort above the deployment's current
-version (`assertMovesForward` in `packages/platform-cli/src/engine/deploy/app-version.ts`). The
-interactive TUI's Update screen asks for this too, as a second question right
-after `ref`: it's prefilled with the suggested next patch version, and
-pressing Enter keeps the suggestion while typing a value overrides it,
-validated live against the same forward-only rule.
+`--app-version <version>` sets the version of this release instead of the
+automatic one. It must be `MAJOR.MINOR.PATCH` and above both the version in the
+code to deploy and the version the server runs, and it is judged in
+`preflight`, so a wrong one changes nothing. The TUI's Update screen asks for
+`ref`, looks at the remote, then asks for the version: pressing Enter takes the
+suggestion, and a typed value is validated at once. How the automatic version
+is chosen: [release version rules](../../docs/specs/vps-deploy.md#release-version-rules).
 
 `--maintenance` opts into a maintenance window for the riskiest part of an
 update. Right after the version step, before `build`, it forces
@@ -676,8 +676,8 @@ Options:
                            to finish (default: 60)
   --proxy-container <name> The proxy container's name (default: "proxy-nginx")
   --proxy-mode <mode>      "container" or "host"; skips runtime detection
-  --app-version <version>  Release version to deploy (default: a patch bump
-                           of the current one)
+  --app-version <version>  Release version to deploy (default: the next minor
+                           or patch version)
   --no-version-bump        Deploy the current version: no write, no commit,
                            no push
   --maintenance            Serve a 503 from before the build until just after
