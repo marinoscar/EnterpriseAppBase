@@ -2,7 +2,7 @@
 // wire shapes (epic #1228, story #1229): the signed request the API drops into
 // the host spool, the status and events the host runner writes back, and the
 // admin routes under `/api/admin/software-update`. Documented in ./README.md.
-// Explicit named exports only. constants.ts is zod-free.
+// Explicit named exports only. constants.ts and release-version.ts are zod-free.
 
 export {
   ACTIVE_SOFTWARE_UPDATE_RUN_STATUSES,
@@ -38,6 +38,16 @@ export type {
 } from './constants.js';
 
 export {
+  compareReleaseVersions,
+  isReleaseVersion,
+  nextReleaseVersion,
+  releaseBumpFor,
+  releaseVersionFloor,
+  releaseVersionProblem,
+} from './release-version.js';
+export type { ReleaseBump } from './release-version.js';
+
+export {
   checkResultSchema,
   runnerEventSchema,
   runnerInfoSchema,
@@ -45,6 +55,7 @@ export {
   runnerRequestPayloadSchema,
   runnerRunStatusSchema,
   runnerStepSchema,
+  softwareUpdateCheckRequestSchema,
   softwareUpdateEventsResponseSchema,
   softwareUpdateFormSchema,
   softwareUpdateRunListQuerySchema,
@@ -63,6 +74,7 @@ export type {
   RunnerState,
   RunnerUpdateResult,
   UpdateFormDefaults,
+  RunnerCheckRequest,
   RunnerEvent,
   RunnerInfo,
   RunnerRequestEnvelope,
@@ -71,6 +83,7 @@ export type {
   RunnerRunStatus,
   RunnerStep,
   RunnerUpdateRequest,
+  SoftwareUpdateCheckRequest,
   SoftwareUpdateError,
   SoftwareUpdateEventsResponse,
   SoftwareUpdateForm,

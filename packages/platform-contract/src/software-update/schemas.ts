@@ -26,13 +26,15 @@ import {
   type UpdateFormOption,
   type UpdateStepInfo,
 } from './constants.js';
+import { isReleaseVersion } from './release-version.js';
 
 const iso = z.iso.datetime({ offset: true });
 const refSchema = z
   .string()
   .regex(UPDATE_REF_PATTERN)
   .refine(isValidUpdateRef, { message: 'Not a safe git ref' });
-const semver = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+/** MAJOR.MINOR.PATCH: the CLI refuses a suffix, so a request never carries one. */
+const semver = z.string().refine(isReleaseVersion, { message: 'Use three numbers, such as 1.4.0' });
 
 /**
  * The options the form may set: every `UPDATE_FORM_OPTIONS` id, optional.
@@ -95,6 +97,16 @@ export interface RunnerUpdateRequest {
 }
 
 /**
+ * The check half of a request payload.
+ *
+ * @stability stable
+ */
+export interface RunnerCheckRequest {
+  /** The git ref to look at; absent looks at the tracked ref. */
+  ref?: string | undefined;
+}
+
+/**
  * The signed part of a spool request.
  *
  * @stability stable
@@ -112,6 +124,11 @@ export interface RunnerRequestPayload {
   requestedBy: RunnerRequester;
   /** Required when `kind` is `update`. */
   update?: RunnerUpdateRequest | undefined;
+  /**
+   * Only for `check`, and only sent when there is something in it: a runner
+   * from before it was added rejects the key.
+   */
+  check?: RunnerCheckRequest | undefined;
 }
 
 /**
@@ -137,6 +154,7 @@ export const runnerRequestPayloadSchema: z.ZodType<RunnerRequestPayload> = z
         options: updateOptionsSchema,
       })
       .optional(),
+    check: z.strictObject({ ref: refSchema.optional() }).optional(),
   })
   .refine((payload) => payload.kind !== 'update' || payload.update !== undefined, {
     message: 'update is required when kind is update',
@@ -258,6 +276,8 @@ export interface RemoteRevision {
   commitsBehind: number;
   /** The newest tags. */
   latestTags: string[];
+  /** The version in that commit's manifests; absent from an older runner. */
+  version?: string | undefined;
 }
 
 /**
@@ -467,8 +487,13 @@ export interface CheckResult {
   deployed: DeployedRevision;
   /** What the remote has. */
   remote?: RemoteRevision | undefined;
-  /** The next version the TUI would suggest. */
+  /** The version an automatic bump would choose. */
   suggestedVersion?: string | undefined;
+  /**
+   * What a new version must be above: the higher of the deployed and the remote
+   * version. Absent from an older runner, whose `suggestedVersion` can be stale.
+   */
+  versionFloor?: string | undefined;
 }
 
 /**
@@ -493,9 +518,11 @@ export const checkResultSchema: z.ZodType<CheckResult> = z.object({
       sha: z.string(),
       commitsBehind: z.number().int().nonnegative(),
       latestTags: z.array(z.string()),
+      version: z.string().optional(),
     })
     .optional(),
   suggestedVersion: z.string().optional(),
+  versionFloor: z.string().optional(),
 });
 
 /**
@@ -539,6 +566,25 @@ export const runnerInfoSchema: z.ZodType<RunnerInfo> = z.object({
   unitName: z.string(),
   installedAt: iso,
   user: z.string().optional(),
+});
+
+/**
+ * `POST /api/admin/software-update/check` body.
+ *
+ * @stability stable
+ */
+export interface SoftwareUpdateCheckRequest {
+  /** The git ref to look at; absent looks at the tracked ref. */
+  ref?: string | undefined;
+}
+
+/**
+ * `POST /api/admin/software-update/check` body; an empty body is allowed.
+ *
+ * @stability stable
+ */
+export const softwareUpdateCheckRequestSchema: z.ZodType<SoftwareUpdateCheckRequest> = z.strictObject({
+  ref: refSchema.optional(),
 });
 
 /**
