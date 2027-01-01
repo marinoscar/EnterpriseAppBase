@@ -164,6 +164,7 @@
     "platform-db-prerelease-lock",
     "platform-history-v1",
     "rbac-permission-scopes",
+    "release-version-check",
     "remove-dead-app-code",
     "replace-fictional-brand-examples",
     "roles-assignable",
