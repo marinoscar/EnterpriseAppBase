@@ -12,6 +12,7 @@
 import {
   ACTIVE_SOFTWARE_UPDATE_RUN_STATUSES,
   isValidUpdateRef,
+  releaseVersionProblem,
   type RunnerEvent,
   type RunnerStep,
   type SoftwareUpdateRun,
@@ -321,8 +322,6 @@ export function softwareUpdateLogLine(event: RunnerEvent): string | null {
   }
 }
 
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
-
 /**
  * Why a ref typed into the wizard is refused, or null when it is fine (an
  * empty ref follows the tracked branch).
@@ -340,15 +339,18 @@ export function softwareUpdateRefError(ref: string): string | null {
 
 /**
  * Why a version typed into the wizard is refused, or null when it is fine
- * (empty keeps the CLI's own choice).
+ * (empty keeps the CLI's own choice). The rule is the contract's
+ * `releaseVersionProblem`, which the API and the CLI apply too.
  *
  * @param version - the typed version.
+ * @param floor - what the version must be above; absent checks only its shape.
+ * @param suggested - the version the message proposes instead.
  * @returns the message, or null.
  *
  * @stability experimental
  */
-export function softwareUpdateVersionError(version: string): string | null {
+export function softwareUpdateVersionError(version: string, floor?: string, suggested?: string): string | null {
   const trimmed = version.trim();
   if (trimmed === '') return null;
-  return SEMVER.test(trimmed) ? null : 'Use a version like 1.4.0.';
+  return releaseVersionProblem(trimmed, floor, suggested) ?? null;
 }

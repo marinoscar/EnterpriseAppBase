@@ -7,7 +7,8 @@
  * and maps error bodies) and the permissions of `mockAdminUser`. Proved here:
  *
  *   1. the envelope is unwrapped: the deployed version renders;
- *   2. the wizard's body reaches the wire as the API's schema expects, with
+ *   2. Next on the Version step checks the chosen ref over the wire (#1260),
+ *      and the wizard's body reaches the wire as the API's schema expects, with
  *      the typed confirmation word;
  *   3. a 409 `{ code, message }` body becomes the page's sentence inside the
  *      wizard, not a generic failure;
@@ -36,6 +37,7 @@ import {
 } from '@marinoscar/platform-contract/software-update';
 
 const RUN_ID = '0b6f2c1e-3d4a-4b5c-8d6e-7f8091a2b3c4';
+const CHECK_ID = 'c4b3a291-8f7e-4d6c-9b5a-4f3e2d1c0b9a';
 
 const statusFixture: SoftwareUpdateStatus = {
   runner: { installed: true },
@@ -96,7 +98,33 @@ describe('SoftwareUpdatePage — wire contract', () => {
     const afters: number[] = [];
     const bodies: unknown[] = [];
     mockReads(afters);
+    const checks: unknown[] = [];
     server.use(
+      http.post('*/api/admin/software-update/check', async ({ request }) => {
+        checks.push(await request.json());
+        return HttpResponse.json({ data: { runId: CHECK_ID } }, { status: 202 });
+      }),
+      http.get('*/api/admin/software-update', () =>
+        HttpResponse.json({
+          data: {
+            ...statusFixture,
+            ...(checks.length === 0
+              ? {}
+              : {
+                  lastCheck: {
+                    v: 1,
+                    runId: CHECK_ID,
+                    checkedAt: new Date().toISOString(),
+                    ok: true,
+                    deployed: { version: '2.0.1' },
+                    remote: { ref: 'v2.1.0', sha: 'cafebabe12345678', commitsBehind: 2, latestTags: [], version: '2.0.1' },
+                    versionFloor: '2.0.1',
+                    suggestedVersion: '2.1.0',
+                  },
+                }),
+          },
+        }),
+      ),
       http.post('*/api/admin/software-update/runs', async ({ request }) => {
         bodies.push(await request.json());
         if (bodies.length === 1) {
@@ -113,7 +141,7 @@ describe('SoftwareUpdatePage — wire contract', () => {
     );
 
     const user = userEvent.setup();
-    render(<SoftwareUpdatePage statusPollMs={0} runPollMs={100} />, { wrapperOptions: { user: mockAdminUser } });
+    render(<SoftwareUpdatePage statusPollMs={0} runPollMs={100} checkPollMs={20} />, { wrapperOptions: { user: mockAdminUser } });
 
     expect(await screen.findByText('2.0.1')).toBeInTheDocument();
     const update = screen.getByRole('button', { name: 'Update…' });
@@ -123,7 +151,10 @@ describe('SoftwareUpdatePage — wire contract', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Update the application' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Ref' }), 'v2.1.0');
     await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    await within(dialog).findByRole('switch', { name: 'Back up the database first' });
+    expect(checks).toEqual([{ ref: 'v2.1.0' }]);
     await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    expect(within(dialog).queryByText(/could not be checked in advance/)).toBeNull();
     await user.type(within(dialog).getByRole('textbox', { name: 'Type UPDATE to confirm' }), 'UPDATE');
     await user.click(within(dialog).getByRole('button', { name: 'Start update' }));
 

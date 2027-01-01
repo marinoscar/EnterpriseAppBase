@@ -53,6 +53,7 @@ describe('createSoftwareUpdateApi', () => {
     await api.getRun(RUN_ID);
     await api.getEvents(RUN_ID, { after: 3, limit: 100 });
     await api.startCheck();
+    await api.startCheck({ ref: 'v1.4.0' });
     await api.startRun({ confirmation: 'UPDATE', ref: 'v1.4.0' });
     await api.cancelRun(RUN_ID);
     expect(host.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -62,10 +63,13 @@ describe('createSoftwareUpdateApi', () => {
       `GET ${BASE}/runs/${RUN_ID}`,
       `GET ${BASE}/runs/${RUN_ID}/events?after=3&limit=100`,
       `POST ${BASE}/check`,
+      `POST ${BASE}/check`,
       `POST ${BASE}/runs`,
       `POST ${BASE}/runs/${RUN_ID}/cancel`,
     ]);
-    expect(host.requests[6]?.body).toEqual({ confirmation: 'UPDATE', ref: 'v1.4.0' });
+    expect(host.requests[5]?.body).toBeUndefined();
+    expect(host.requests[6]?.body).toEqual({ ref: 'v1.4.0' });
+    expect(host.requests[7]?.body).toEqual({ confirmation: 'UPDATE', ref: 'v1.4.0' });
   });
 });
 
@@ -145,7 +149,54 @@ describe('useSoftwareUpdateCheck', () => {
   });
 });
 
+describe('useSoftwareUpdateCheck for one ref (#1260)', () => {
+  it('sends the ref, and stops polling without an error when aborted', async () => {
+    const host = hostWith({ [`POST ${BASE}/check`]: { runId: CHECK_ID }, [`GET ${BASE}`]: status() });
+    const { result } = renderHook(() => useSoftwareUpdateCheck({ pollMs: 5 }), { wrapper: wrapper(host) });
+    const controller = new AbortController();
+    let outcome: unknown = 'pending';
+    await act(async () => {
+      const waiting = result.current.check({ ref: 'v1.4.0', signal: controller.signal });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      controller.abort();
+      outcome = await waiting;
+    });
+    expect(outcome).toBeNull();
+    expect(host.requests[0]).toMatchObject({ method: 'POST', path: `${BASE}/check`, body: { ref: 'v1.4.0' } });
+    expect(result.current.error).toBeNull();
+    expect(result.current.checking).toBe(false);
+    const count = host.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(host.requests.length).toBe(count);
+  });
+
+  it('gives up at the timeout even while a request hangs', async () => {
+    const host = hostWith({ [`POST ${BASE}/check`]: () => new Promise(() => {}) });
+    const { result } = renderHook(() => useSoftwareUpdateCheck({ pollMs: 5, timeoutMs: 20 }), { wrapper: wrapper(host) });
+    await act(async () => {
+      expect(await result.current.check()).toBeNull();
+    });
+    expect(result.current.error).toMatch(/did not answer the check in time/);
+  });
+});
+
 describe('useSoftwareUpdateActions', () => {
+  it('keeps the refusal code and the API’s own sentence for a version that is not newer', async () => {
+    const host = hostWith({
+      [`POST ${BASE}/runs`]: () => {
+        throw createTestApiError(400, '1.4.0 is already taken.', 'SOFTWARE_UPDATE_VERSION_NOT_NEWER');
+      },
+    });
+    const { result } = renderHook(() => useSoftwareUpdateActions(), { wrapper: wrapper(host) });
+    await act(async () => {
+      await result.current.start({ confirmation: 'UPDATE' });
+    });
+    expect(result.current.errorCode).toBe('SOFTWARE_UPDATE_VERSION_NOT_NEWER');
+    expect(result.current.error).toBe('1.4.0 is already taken.');
+    act(() => result.current.reset());
+    expect(result.current.errorCode).toBeNull();
+  });
+
   it('resolves with the answer, or null and the refusal in words', async () => {
     let calls = 0;
     const host = hostWith({
@@ -314,6 +365,9 @@ describe('the helpers', () => {
     expect(softwareUpdateRefError('-rf')).not.toBeNull();
     expect(softwareUpdateVersionError('1.4.0')).toBeNull();
     expect(softwareUpdateVersionError('next')).not.toBeNull();
+    expect(softwareUpdateVersionError('')).toBeNull();
+    expect(softwareUpdateVersionError('1.4.0-rc.1')).toMatch(/is not a version/);
+    expect(softwareUpdateVersionError('1.4.0', '1.4.0', '1.5.0')).toMatch(/already taken\. Use 1\.5\.0/);
     expect(formatSoftwareUpdateDuration(125_000)).toBe('2m 05s');
     expect(softwareUpdateLogLine(event(1, { type: 'step_result', title: 'Build', outcome: 'ok', durationMs: 1500, message: undefined }))).toBe(
       '✓ Build ok (1.5 s)',

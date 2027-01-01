@@ -14,7 +14,7 @@ export { SoftwareUpdateRunView } from './SoftwareUpdateRunView.js';
 export type { SoftwareUpdateRunViewProps } from './SoftwareUpdateRunView.js';
 export { SoftwareUpdateWizard } from './SoftwareUpdateWizard.js';
 /** @stability experimental */
-export type { SoftwareUpdateWizardInitial, SoftwareUpdateWizardProps } from './SoftwareUpdateWizard.js';
+export type { SoftwareUpdateVersionCheckInput, SoftwareUpdateWizardInitial, SoftwareUpdateWizardProps } from './SoftwareUpdateWizard.js';
 export { softwareUpdateAdminSections } from './settings.js';
 /** @stability experimental */
 export type { SoftwareUpdateSettingsCard } from './settings.js';

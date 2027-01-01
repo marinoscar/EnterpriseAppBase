@@ -11,6 +11,7 @@
 // =============================================================================
 
 import type {
+  SoftwareUpdateCheckRequest,
   SoftwareUpdateEventsResponse,
   SoftwareUpdateForm,
   SoftwareUpdateRun,
@@ -112,8 +113,8 @@ export interface SoftwareUpdateApi {
   getRun(id: string): Promise<SoftwareUpdateRun>;
   /** `GET /runs/:id/events`: the events after a cursor. */
   getEvents(id: string, query?: SoftwareUpdateEventsQuery): Promise<SoftwareUpdateEventsResponse>;
-  /** `POST /check`: ask the host runner what the remote has. */
-  startCheck(): Promise<SoftwareUpdateCheckStarted>;
+  /** `POST /check`: ask the host runner what the remote has, for a ref or the tracked one. */
+  startCheck(input?: SoftwareUpdateCheckRequest): Promise<SoftwareUpdateCheckStarted>;
   /** `POST /runs`: start an update. */
   startRun(input: StartSoftwareUpdateInput): Promise<StartSoftwareUpdateResponse>;
   /** `POST /runs/:id/cancel`: cancel a run. */
@@ -156,7 +157,10 @@ export function createSoftwareUpdateApi(api: PlatformApiClient): SoftwareUpdateA
     getRun: (id) => api.get<SoftwareUpdateRun>(run(id)),
     getEvents: (id, query = {}) =>
       api.get<SoftwareUpdateEventsResponse>(`${run(id)}/events${queryString({ after: query.after, limit: query.limit })}`),
-    startCheck: () => api.post<SoftwareUpdateCheckStarted>(`${SOFTWARE_UPDATE_BASE_PATH}/check`),
+    startCheck: (input) =>
+      input?.ref
+        ? api.post<SoftwareUpdateCheckStarted>(`${SOFTWARE_UPDATE_BASE_PATH}/check`, { ref: input.ref })
+        : api.post<SoftwareUpdateCheckStarted>(`${SOFTWARE_UPDATE_BASE_PATH}/check`),
     startRun: (input) => api.post<StartSoftwareUpdateResponse>(`${SOFTWARE_UPDATE_BASE_PATH}/runs`, input),
     cancelRun: (id) => api.post<SoftwareUpdateRun>(`${run(id)}/cancel`),
   };
