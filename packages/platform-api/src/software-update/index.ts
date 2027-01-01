@@ -28,6 +28,7 @@ export { SOFTWARE_UPDATE_BACKUP } from './ports';
 export type { SoftwareUpdateBackup, SoftwareUpdateBackupAvailability, SoftwareUpdateBackupStarted } from './ports';
 export {
   SoftwareUpdateActiveError,
+  SoftwareUpdateVersionNotNewerError,
   SoftwareUpdateNotConfiguredError,
   SoftwareUpdateRunFinishedError,
   SoftwareUpdateRunNotFoundError,
@@ -82,6 +83,7 @@ export {
   SoftwareUpdateStartedDto,
   SoftwareUpdateStatusDto,
   StartSoftwareUpdateDto,
+  SoftwareUpdateCheckRequestDto,
 } from './dto/software-update.dto';
 export type {
   SoftwareUpdatePrisma,

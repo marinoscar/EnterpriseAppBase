@@ -13,17 +13,24 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
   EVENTS_PAGE_MAX,
+  softwareUpdateCheckRequestSchema,
   softwareUpdateEventsResponseSchema,
   softwareUpdateFormSchema,
   softwareUpdateRunListQuerySchema,
   softwareUpdateRunSchema,
   softwareUpdateStatusSchema,
   startSoftwareUpdateRequestSchema,
+  type SoftwareUpdateCheckRequest,
   type SoftwareUpdateRun,
 } from '@marinoscar/platform-contract/software-update';
 
 /** `POST /runs` body. @stability experimental */
 export class StartSoftwareUpdateDto extends createZodDto(startSoftwareUpdateRequestSchema) {}
+
+/** `POST /check` body; no body at all means the tracked ref. @stability experimental */
+export class SoftwareUpdateCheckRequestDto extends createZodDto(
+  softwareUpdateCheckRequestSchema.default({}) as unknown as z.ZodType<SoftwareUpdateCheckRequest>,
+) {}
 
 /** `GET /runs` query. @stability experimental */
 export class SoftwareUpdateRunListQueryDto extends createZodDto(softwareUpdateRunListQuerySchema) {}

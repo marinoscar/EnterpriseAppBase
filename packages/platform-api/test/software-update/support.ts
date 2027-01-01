@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { RunnerInfo, RunnerRunStatus } from '@marinoscar/platform-contract/software-update';
+import type { CheckResult, RunnerInfo, RunnerRunStatus } from '@marinoscar/platform-contract/software-update';
 
 import type { SoftwareUpdateRunRow } from '../../src/software-update/data/software-update-db';
 import { resolveSoftwareUpdateModuleOptions } from '../../src/software-update/options';
@@ -185,6 +185,36 @@ export function runnerStatus(runId: string, over: Partial<RunnerRunStatus> = {})
     eventSeq: 3,
     ...over,
   };
+}
+
+/** What the deployment records about itself: version and ref. */
+export function writeDeployed(dir: string, version: string, ref = 'main'): void {
+  const path = join(dir, 'deploy-info.json');
+  writeFileSync(
+    path,
+    JSON.stringify({
+      schema: 1,
+      source: 'vps-install',
+      installedAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      app: { name: 'app', version, commitSha: 'a'.repeat(40), ref },
+    }),
+  );
+  process.env.DEPLOY_INFO_PATH = path;
+}
+
+/** Writes `check.json` the way the runner does. */
+export function writeCheck(dir: string, over: Partial<CheckResult> = {}, ref = 'main'): void {
+  const check: CheckResult = {
+    v: 1,
+    runId: randomUUID(),
+    checkedAt: new Date().toISOString(),
+    ok: true,
+    deployed: { ref: 'main', version: '1.4.0' },
+    remote: { ref, sha: 'b'.repeat(40), commitsBehind: 1, latestTags: [] },
+    ...over,
+  };
+  writeFileSync(spoolLayout(dir).check, JSON.stringify(check));
 }
 
 /** Writes `runs/<id>/status.json` the way the runner does. */

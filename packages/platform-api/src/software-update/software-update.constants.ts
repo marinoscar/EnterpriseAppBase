@@ -78,6 +78,8 @@ export const SOFTWARE_UPDATE_AUDIT_TARGET_TYPE = 'software_update_run';
 export const SOFTWARE_UPDATE_ERROR_CODES = Object.freeze({
   /** 409: an update is already queued or running. */
   ACTIVE: 'SOFTWARE_UPDATE_ACTIVE',
+  /** 400: the requested release version is not above the deployed or remote one. */
+  VERSION_NOT_NEWER: 'SOFTWARE_UPDATE_VERSION_NOT_NEWER',
   /** 409: the spool directory or the shared secret is missing in the API's environment. */
   NOT_CONFIGURED: 'NOT_CONFIGURED',
   /** 409: the host runner is not installed (no `runner.json`). */
