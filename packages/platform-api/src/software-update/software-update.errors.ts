@@ -7,13 +7,14 @@
 // status. The codes are registered by `registerSoftwareUpdateErrorCodes()`.
 // =============================================================================
 
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 
 import { errorCodeRegistry, registerErrorCode } from '../core/index';
 import { SOFTWARE_UPDATE_ERROR_CODES as CODES } from './software-update.constants';
 
 const REGISTERED: ReadonlyArray<{ code: string; status: number; description: string }> = [
   { code: CODES.ACTIVE, status: 409, description: 'A software update is already queued or running.' },
+  { code: CODES.VERSION_NOT_NEWER, status: 400, description: 'The requested release version is not above the current one.' },
   { code: CODES.NOT_CONFIGURED, status: 409, description: 'The update spool or its shared secret is not configured for this API.' },
   { code: CODES.RUNNER_NOT_INSTALLED, status: 409, description: 'The host update runner is not installed.' },
   { code: CODES.RUN_NOT_FOUND, status: 404, description: 'The software update run does not exist.' },
@@ -38,6 +39,18 @@ export class SoftwareUpdateActiveError extends ConflictException {
       message: 'A software update is already in progress.',
       ...(activeRunId !== null ? { details: { activeRunId } } : {}),
     });
+  }
+}
+
+/**
+ * The requested release version cannot be used; `details` names the version it
+ * must be above and one that works.
+ *
+ * @stability experimental
+ */
+export class SoftwareUpdateVersionNotNewerError extends BadRequestException {
+  constructor(message: string, floor: string, suggestedVersion: string) {
+    super({ statusCode: 400, code: CODES.VERSION_NOT_NEWER, message, details: { floor, suggestedVersion } });
   }
 }
 

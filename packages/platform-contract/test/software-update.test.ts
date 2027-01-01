@@ -129,3 +129,24 @@ describe('status files and lists', () => {
     expect(softwareUpdateRunListQuerySchema.safeParse({ pageSize: 101 }).success).toBe(false);
   });
 });
+
+describe('a check of a chosen ref, and what it answers (#1260)', () => {
+  const check = { v: 1, runId: RUN_ID, checkedAt: '2026-01-01T00:00:00.000Z', ok: true, deployed: {} };
+
+  it('a check request carries a safe ref only', () => {
+    const request = { ...payload, kind: 'check', update: undefined };
+    expect(runnerRequestPayloadSchema.safeParse({ ...request, check: { ref: 'release/9.0' } }).success).toBe(true);
+    expect(runnerRequestPayloadSchema.safeParse({ ...request, check: { ref: '--x' } }).success).toBe(false);
+    expect(runnerRequestPayloadSchema.safeParse({ ...request, check: { other: 1 } }).success).toBe(false);
+  });
+
+  it('a check result keeps the floor and the remote version', () => {
+    const parsed = checkResultSchema.parse({
+      ...check,
+      versionFloor: '1.5.1',
+      remote: { ref: 'main', sha: 'abc', commitsBehind: 1, latestTags: [], version: '1.5.1' },
+    });
+    expect(parsed.versionFloor).toBe('1.5.1');
+    expect(parsed.remote?.version).toBe('1.5.1');
+  });
+});

@@ -32,11 +32,12 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 
 import { AllowDuringMaintenance, ApiDataResponse, ErrorDto } from '../core/index';
 import { Auth, AuthCredential, CurrentUser, type AuthCredentialInfo } from '../identity/index';
 import {
+  SoftwareUpdateCheckRequestDto,
   SoftwareUpdateCheckStartedDto,
   SoftwareUpdateEventsQueryDto,
   SoftwareUpdateEventsResponseDto,
@@ -112,12 +113,19 @@ export class SoftwareUpdateController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Check for updates (Admin)',
-    description: 'Writes a signed `check` request for the host runner (git fetch, commits behind, latest tags). Returns at once; read the result from `lastCheck` of `GET /`.',
+    description:
+      'Writes a signed `check` request for the host runner (git fetch, commits behind, latest tags, the version a new release must be above). The body is optional: `ref` checks a ref other than the deployed one. Returns at once; read the result from `lastCheck` of `GET /`.',
   })
+  @ApiBody({ type: SoftwareUpdateCheckRequestDto, required: false })
   @ApiDataResponse(SoftwareUpdateCheckStartedDto, { status: 202, description: 'The check was requested' })
+  @ApiResponse({ status: 400, description: 'A bad ref or an unknown key', type: ErrorDto })
   @ApiResponse(CONFLICT)
-  startCheck(@CurrentUser('id') userId: string, @AuthCredential() credential: AuthCredentialInfo | null) {
-    return this.updates.startCheck(actorOf(userId, credential));
+  startCheck(
+    @Body() body: SoftwareUpdateCheckRequestDto,
+    @CurrentUser('id') userId: string,
+    @AuthCredential() credential: AuthCredentialInfo | null,
+  ) {
+    return this.updates.startCheck(actorOf(userId, credential), body);
   }
 
   /** `POST /runs`: start an update. */
@@ -127,10 +135,10 @@ export class SoftwareUpdateController {
   @ApiOperation({
     summary: 'Start a software update (Admin)',
     description:
-      'Requires `confirmation: "UPDATE"`. Records a run and queues its preparation (optional backup, then a signed request to the host runner). Returns at once with the run and the links to poll; the update itself runs on the host and replaces the API container partway through, so poll `links.self` and `links.events`. `400` for a wrong confirmation, a bad ref or version; `409` `SOFTWARE_UPDATE_ACTIVE`, `RUNNER_NOT_INSTALLED` or `NOT_CONFIGURED`.',
+      'Requires `confirmation: "UPDATE"`. Records a run and queues its preparation (optional backup, then a signed request to the host runner). Returns at once with the run and the links to poll; the update itself runs on the host and replaces the API container partway through, so poll `links.self` and `links.events`. `400` for a wrong confirmation, a bad ref or version, or `SOFTWARE_UPDATE_VERSION_NOT_NEWER` when `appVersion` is not above the deployed version and the one the latest check of that ref found (`details.floor`, `details.suggestedVersion`); `409` `SOFTWARE_UPDATE_ACTIVE`, `RUNNER_NOT_INSTALLED` or `NOT_CONFIGURED`.',
   })
   @ApiDataResponse(SoftwareUpdateStartedDto, { status: 202, description: 'The run was accepted' })
-  @ApiResponse({ status: 400, description: 'Wrong confirmation, bad ref or version, or both appVersion and noVersionBump', type: ErrorDto })
+  @ApiResponse({ status: 400, description: 'Wrong confirmation, bad ref or version, both appVersion and noVersionBump, or SOFTWARE_UPDATE_VERSION_NOT_NEWER', type: ErrorDto })
   @ApiResponse(CONFLICT)
   async startRun(
     @Body() body: StartSoftwareUpdateDto,

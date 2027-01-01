@@ -405,7 +405,7 @@ All routes are under `/api/admin/software-update`. Every answer is enveloped (`{
 |---|---|
 | `GET /` | Status: `runner.installed`, `deployed`, `lastCheck`, `activeRun`, `backup.available`, `configured` |
 | `GET /form` | Defaults, the eight allowed `options` and the ordered `steps` |
-| `POST /check` | `202 { runId }`; read the result as `lastCheck` of `GET /` |
+| `POST /check` | Optional body `{ ref }`; `202 { runId }`; read the result as `lastCheck` of `GET /` |
 | `POST /runs` | `202 { run, links: { self, events } }` |
 | `GET /runs?page=&pageSize=` | Runs, newest first |
 | `GET /runs/:id` | One run, reconciled with the host first |
@@ -421,7 +421,7 @@ All routes are under `/api/admin/software-update`. Every answer is enveloped (`{
   "backupFirst": true }
 ```
 
-`confirmation` must be exactly `UPDATE`. `ref` is a branch, tag or commit (empty: the tracked ref). `appVersion` and `noVersionBump` are mutually exclusive. Every option is optional and off by default. `backupFirst` defaults to `true`: on a deployment that cannot take a backup (`GET /` shows `backup.available: false`) send `false`, or the run fails with `BACKUP_UNAVAILABLE`.
+`confirmation` must be exactly `UPDATE`. `ref` is a branch, tag or commit (empty: the tracked ref). `appVersion` is `MAJOR.MINOR.PATCH` with no suffix and above the [release version floor](specs/vps-deploy.md#release-version-rules). `appVersion` and `noVersionBump` are mutually exclusive. Every option is optional and off by default. `backupFirst` defaults to `true`: on a deployment that cannot take a backup (`GET /` shows `backup.available: false`) send `false`, or the run fails with `BACKUP_UNAVAILABLE`.
 
 **Codes.** Errors use the [standard body](#errors); branch on `code`.
 
@@ -429,6 +429,7 @@ All routes are under `/api/admin/software-update`. Every answer is enveloped (`{
 |---|---|---|
 | `202` | | Accepted (`POST /check`, `POST /runs`) |
 | `400` | `BAD_REQUEST` | Wrong confirmation, unsafe ref, bad version, both `appVersion` and `noVersionBump`, unknown key (`details.issues`) |
+| `400` | `SOFTWARE_UPDATE_VERSION_NOT_NEWER` | `appVersion` is not above the version floor (`details.floor`, `details.suggestedVersion`). The floor is the deployed version and what the latest check of that ref found, so `POST /check` first for the full answer |
 | `404` | `SOFTWARE_UPDATE_RUN_NOT_FOUND` | No such run (`GET /runs/:id`, `/events`, `/cancel`) |
 | `409` | `SOFTWARE_UPDATE_ACTIVE` | An update is already queued or running (`details.activeRunId`) |
 | `409` | `NOT_CONFIGURED` | The API has no spool mount or runner secret |

@@ -759,7 +759,7 @@ it on the server, as for any CLI change).
 
 | Question | Answer |
 |---|---|
-| Where is the current version read from? | The **first** listed manifest (`apps/api/package.json` above). The suggested bump and the "must sort above the current version" check use it, so the CLI's own number never decides the release number. |
+| Where is the current version read from? | The **first** listed manifest (`apps/api/package.json` above). The suggested bump and the forward-only check use it (with the version the server runs, [rules](../specs/vps-deploy.md#release-version-rules)), so the CLI's own number never decides the release number. |
 | What changes in the commit? | Only the listed manifests and, in `package-lock.json`, only the `version` of the same workspaces. The `apps/cli` manifest and its lockfile entry are byte for byte what they were. The step's journal line names every file written. |
 | What is refused? | An empty list, a duplicate, a path with `..` or a leading `/`, an entry that is not a `package.json`, and the root `package.json`. `createCli` throws, so the CLI does not start. |
 | Does it change an app that sets nothing? | No. The default is the four manifests. |
@@ -1196,6 +1196,8 @@ the first thing to check — `deploy status`'s container list will show it.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
+| `X is already taken. Use Y or another version above Z.` | The version given (`--app-version`, or typed in the TUI) equals the version in the code to deploy or the version the server runs. Nothing was changed. | Use `Y` or a higher number, or give none and take the automatic one ([rules](../specs/vps-deploy.md#release-version-rules)). |
+| `X is older than Z. Use Y or another version above Z.` | The version given is below one of those two. Nothing was changed. | As above. A release never moves the number backwards. |
 | Certificate issuance fails during `install` | The domain's DNS doesn't actually point at this server. | `doctor --domain <domain>` runs `dns-resolves` and `dns-points-here` specifically for this — the failure names both addresses (what the domain resolves to, and what this server's own address is) so a CDN or a stale record is obvious at a glance. |
 | Login redirects loop, or Google rejects the callback | `GOOGLE_CALLBACK_URL` disagrees with the domain you're actually serving. | `GOOGLE_CALLBACK_URL` is **derived automatically** from the domain you gave during install (`https://<domain>/api/auth/google/callback`) unless you deliberately overrode it in the wizard's `--all` review. If you're seeing this, something overrode the derived value — check the deployed `.env` and either fix it there or re-run the wizard for that key. |
 | `database-role-ordinary` fails, or the Doctor reports `db.rls_role` | `POSTGRES_USER` is a superuser or has `BYPASSRLS`, so row-level security is inert. | During `install`: answer yes to "Create a dedicated ordinary database user for the app?" (the TUI Install screen does this by default), or re-run `appctl deploy install --provision-app-role --create-database`; `--resume` is fine, because a role choice reruns the environment, validate-environment and ensure-database steps. On an existing deployment: `appctl deploy update --provision-app-role --transfer-ownership` (back up first). See section 2.1. |

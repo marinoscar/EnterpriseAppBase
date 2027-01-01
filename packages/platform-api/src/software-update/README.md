@@ -64,6 +64,10 @@ Supporting exports (experimental): `SOFTWARE_UPDATE_NOTIFICATIONS` (register wit
 
 `software_update_runs` (owned by the `software-update` schema fragment). One active run at a time is enforced by a partial unique index; the insert catches `P2002` or `23505` and answers 409 `SOFTWARE_UPDATE_ACTIVE`. There is no pre-check.
 
+### Release versions and refs
+
+`POST /runs` refuses an `appVersion` that cannot be used before any row, job or audit event is written. The floor is the higher of the deployed version and the latest check's `versionFloor`, counted only when that check succeeded for the ref being deployed. A runner that reports no `versionFloor` leaves the deployed version as the floor. The form's default version is always above it. `POST /check` takes an optional `{ ref }`; it enters the signed payload only when it differs from the deployed ref, because an older runner rejects the key.
+
 ## Permissions and settings
 
 `software_update:read` and `software_update:write`, system scope, granted to `admin`. Every route also requires the admin role. No system setting.
@@ -96,6 +100,7 @@ Experimental. Job types `software_update.prepare` and `software_update.reconcile
 
 | Symptom | Cause |
 |---|---|
+| 400 `SOFTWARE_UPDATE_VERSION_NOT_NEWER` | `appVersion` is not above the deployed version or the one the latest check of that ref found; use `details.suggestedVersion` |
 | 409 `NOT_CONFIGURED` | Spool dir missing or secret under 32 characters |
 | 409 `RUNNER_NOT_INSTALLED` | No `runner.json` in the spool |
 | Run fails `RUNNER_DID_NOT_PICK_UP` | The runner did not take the request in time |

@@ -42,6 +42,8 @@ import { NUMERIC_DATE_TIME, PageSlotsFrame, formatDateTime, useDisplayTimeZone, 
 import type { PageSlotsBase } from '../../core/index.js';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '../../datatable/index.js';
 import {
+  SOFTWARE_UPDATE_VERSION_CHECK_POLL_MS,
+  SOFTWARE_UPDATE_VERSION_CHECK_TIMEOUT_MS,
   formatSoftwareUpdateDuration,
   shortSha,
   softwareUpdateRunDurationMs,
@@ -57,7 +59,11 @@ import { useVisiblePolling } from '../internal/use-visible-polling.js';
 import { SOFTWARE_UPDATE_PAGE_DESCRIPTION, SOFTWARE_UPDATE_PAGE_TITLE } from './copy.js';
 import { CopyableText, RunStatusChip } from './parts.js';
 import { SoftwareUpdateRunView } from './SoftwareUpdateRunView.js';
-import { SoftwareUpdateWizard, type SoftwareUpdateWizardInitial } from './SoftwareUpdateWizard.js';
+import {
+  SoftwareUpdateWizard,
+  type SoftwareUpdateVersionCheckInput,
+  type SoftwareUpdateWizardInitial,
+} from './SoftwareUpdateWizard.js';
 
 const WRITE_PERMISSION = 'software_update:write';
 const HISTORY_PAGE_SIZE = 10;
@@ -87,8 +93,14 @@ export interface SoftwareUpdatePageProps {
   statusPollMs?: number;
   /** The progress view's poll period. Default 2 s. */
   runPollMs?: number;
-  /** How often "Check for updates" re-reads the status while waiting. Default 2 s. */
+  /** How often a check re-reads the status while waiting. Default 2 s for "Check for updates", 1 s in the wizard. */
   checkPollMs?: number;
+}
+
+/** The newer of two checks: one read here and one the status carries. */
+function newerCheck(a: CheckResult | null, b: CheckResult | null): CheckResult | null {
+  if (a === null || b === null) return a ?? b;
+  return Date.parse(b.checkedAt) > Date.parse(a.checkedAt) ? b : a;
 }
 
 const when = (value: string | null | undefined): string => (value ? formatDateTime(value, NUMERIC_DATE_TIME) : '—');
@@ -193,6 +205,10 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
   const [paging, setPaging] = useState({ page: 0, pageSize: HISTORY_PAGE_SIZE });
   const history = useSoftwareUpdateRuns({ page: paging.page + 1, pageSize: paging.pageSize });
   const check = useSoftwareUpdateCheck(checkPollMs === undefined ? {} : { pollMs: checkPollMs });
+  const versionCheck = useSoftwareUpdateCheck({
+    pollMs: checkPollMs ?? SOFTWARE_UPDATE_VERSION_CHECK_POLL_MS,
+    timeoutMs: SOFTWARE_UPDATE_VERSION_CHECK_TIMEOUT_MS,
+  });
   const actions = useSoftwareUpdateActions();
 
   const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
@@ -202,7 +218,7 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
 
   const activeRun = status?.activeRun;
   const shownRunId = selectedRunId ?? (activeRun && activeRun.id !== dismissedRunId ? activeRun.id : null);
-  const latestCheck = checkResult ?? status?.lastCheck ?? null;
+  const latestCheck = newerCheck(checkResult, status?.lastCheck ?? null);
   const ready = status !== null && status.configured && status.runner.installed;
 
   // Pick up a run started elsewhere (the CLI, an API client) while nothing is shown.
@@ -213,6 +229,12 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
     if (result) setCheckResult(result);
   };
 
+  const checkVersion = async (input: SoftwareUpdateVersionCheckInput) => {
+    const result = await versionCheck.check(input);
+    if (result) setCheckResult(result);
+    return result;
+  };
+
   const openWizard = (initial: SoftwareUpdateWizardInitial | null = null) => {
     actions.reset();
     setWizard({ initial });
@@ -220,7 +242,11 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
 
   const submit = async (input: StartSoftwareUpdateInput) => {
     const started = await actions.start(input);
-    if (!started) return;
+    if (!started) {
+      // A refused version means the newest check changed: read it for the wizard.
+      void refreshStatus();
+      return;
+    }
     setWizard(null);
     setDismissedRunId(null);
     setSelectedRunId(started.run.id);
@@ -473,9 +499,13 @@ export function SoftwareUpdatePage({ slots, statusPollMs = 15_000, runPollMs, ch
               form={form}
               backup={status.backup}
               trackedRef={deployed?.ref}
+              deployedVersion={deployed?.version}
+              lastCheck={latestCheck}
+              checkVersion={checkVersion}
               initial={wizard?.initial ?? null}
               pending={actions.pending}
               error={actions.error}
+              errorCode={actions.errorCode}
               onSubmit={(input) => void submit(input)}
               onClose={() => setWizard(null)}
             />

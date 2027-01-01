@@ -257,7 +257,7 @@ export function registerDeployCommand(
     .option('--staging', "Use Let's Encrypt staging while working out the setup")
     .option(
       '--app-version <version>',
-      'Release version to deploy (default: a patch bump of the current one)',
+      'Release version to deploy (default: the next minor or patch version)',
     )
     .option('--no-version-bump', 'Deploy the current version: no write, no commit, no push')
     .option('--json', 'Print a machine-readable result on stdout')
@@ -337,7 +337,7 @@ export function registerDeployCommand(
     .option('--proxy-mode <mode>', PROXY_MODE_HELP)
     .option(
       '--app-version <version>',
-      'Release version to deploy (default: a patch bump of the current one)',
+      'Release version to deploy (default: the next minor or patch version)',
     )
     .option('--no-version-bump', 'Deploy the current version: no write, no commit, no push')
     .option(

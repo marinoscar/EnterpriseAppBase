@@ -1294,7 +1294,7 @@ Imports: `@marinoscar/platform-cli` (`createCli`). Example: [`coach.versioned-ma
 `deploy install` and `deploy update` write the release version into a list of workspace manifests and the lockfile's workspace entries of the same paths. The default is the four of the reference layout (`apps/api`, `apps/web`, `apps/cli`, `packages/shared`). An app whose CLI keeps its own version would have it overwritten by every release.
 
 1. **Declare the list**: `createCli({ deploy: { versionedManifests: ['apps/api/package.json', 'apps/web/package.json', 'packages/shared/package.json'] } })`. Repository-relative POSIX paths ending in `package.json`.
-2. **The first entry is the version source**: the current version, the suggested patch bump and the forward-only check read it. Put the manifest that carries the app release first.
+2. **The first entry is the version source**: the version in the code, which the suggested bump and the forward-only check start from, is read from it. Put the manifest that carries the app release first.
 3. **Only the listed files change**: a manifest left out and its lockfile workspace entry are byte for byte untouched. The step's journal line names every file written.
 4. **A bad list throws at `createCli`**: empty, a duplicate, `..`, an absolute path, an entry that is not a `package.json`, the root manifest.
 

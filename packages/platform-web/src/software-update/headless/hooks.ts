@@ -67,6 +67,20 @@ export const SOFTWARE_UPDATE_LOG_LIMIT = 2_000;
 export const SOFTWARE_UPDATE_CHECK_TIMEOUT_MS = 120_000;
 
 /**
+ * How often the wizard's version check re-reads the status while waiting.
+ *
+ * @stability experimental
+ */
+export const SOFTWARE_UPDATE_VERSION_CHECK_POLL_MS = 1_000;
+
+/**
+ * How long the wizard's version check waits before it goes on without an answer.
+ *
+ * @stability experimental
+ */
+export const SOFTWARE_UPDATE_VERSION_CHECK_TIMEOUT_MS = 30_000;
+
+/**
  * Options every software update hook takes.
  *
  * @stability experimental
@@ -247,6 +261,18 @@ export interface UseSoftwareUpdateCheckOptions extends UseSoftwareUpdateOptions 
 }
 
 /**
+ * One call of {@link SoftwareUpdateCheckState.check}.
+ *
+ * @stability experimental
+ */
+export interface SoftwareUpdateCheckInput {
+  /** The git ref to look at; absent looks at the tracked ref. */
+  ref?: string | undefined;
+  /** Aborting it stops the wait; `check` then resolves with null and sets no error. */
+  signal?: AbortSignal | undefined;
+}
+
+/**
  * What {@link useSoftwareUpdateCheck} returns.
  *
  * @stability experimental
@@ -257,7 +283,7 @@ export interface SoftwareUpdateCheckState {
   /** Why the check could not be asked for or answered. */
   error: string | null;
   /** Asks the runner; resolves with its answer, or null (see `error`). */
-  check: () => Promise<CheckResult | null>;
+  check: (input?: SoftwareUpdateCheckInput) => Promise<CheckResult | null>;
 }
 
 /**
@@ -277,34 +303,59 @@ export function useSoftwareUpdateCheck(options: UseSoftwareUpdateCheckOptions = 
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const check = useCallback(async (): Promise<CheckResult | null> => {
-    setChecking(true);
-    setError(null);
-    try {
-      const { runId } = await api.startCheck();
-      const deadline = Date.now() + timeoutMs;
-      while (mounted()) {
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
-        if (!mounted()) return null;
-        try {
-          const status = await api.getStatus();
-          if (status.lastCheck?.runId === runId) return status.lastCheck;
-        } catch (err) {
-          if (!isServerRestartingError(err)) throw err;
+  const latest = useRef(0);
+
+  const check = useCallback(
+    async ({ ref, signal }: SoftwareUpdateCheckInput = {}): Promise<CheckResult | null> => {
+      const ticket = ++latest.current;
+      let over = false;
+      const stopped = () => over || signal?.aborted === true || !mounted();
+      const current = () => mounted() && ticket === latest.current;
+
+      const ask = async (): Promise<CheckResult | null> => {
+        const { runId } = await api.startCheck(ref ? { ref } : undefined);
+        while (!stopped()) {
+          await new Promise((resolve) => setTimeout(resolve, pollMs));
+          if (stopped()) return null;
+          try {
+            const status = await api.getStatus();
+            if (status.lastCheck?.runId === runId) return stopped() ? null : status.lastCheck;
+          } catch (err) {
+            if (!isServerRestartingError(err)) throw err;
+          }
         }
-        if (Date.now() >= deadline) {
-          if (mounted()) setError('The host runner did not answer the check in time. Check that the runner is installed and running.');
-          return null;
-        }
+        return null;
+      };
+
+      // The wait ends by the clock or the signal even while a request hangs.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let onAbort: (() => void) | undefined;
+      const end = new Promise<'timeout' | null>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        onAbort = () => resolve(null);
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener('abort', onAbort);
+      });
+
+      setChecking(true);
+      setError(null);
+      try {
+        const answer = await Promise.race([ask(), end]);
+        if (answer !== 'timeout') return answer;
+        if (current()) setError('The host runner did not answer the check in time. Check that the runner is installed and running.');
+        return null;
+      } catch (err) {
+        if (current()) setError(softwareUpdateErrorMessage(err, 'Could not check for updates.'));
+        return null;
+      } finally {
+        over = true;
+        clearTimeout(timer);
+        if (onAbort) signal?.removeEventListener('abort', onAbort);
+        if (current()) setChecking(false);
       }
-      return null;
-    } catch (err) {
-      if (mounted()) setError(softwareUpdateErrorMessage(err, 'Could not check for updates.'));
-      return null;
-    } finally {
-      if (mounted()) setChecking(false);
-    }
-  }, [api, mounted, pollMs, timeoutMs]);
+    },
+    [api, mounted, pollMs, timeoutMs],
+  );
 
   return { checking, error, check };
 }
@@ -319,6 +370,8 @@ export interface SoftwareUpdateActions {
   pending: boolean;
   /** Why the last write was refused. */
   error: string | null;
+  /** The API's code for that refusal, e.g. `SOFTWARE_UPDATE_VERSION_NOT_NEWER`; null without one. */
+  errorCode: string | null;
   /** Clears `error`. */
   reset: () => void;
   /** Starts an update; resolves with the API's answer, or null (see `error`). */
@@ -339,16 +392,21 @@ export function useSoftwareUpdateActions(options: UseSoftwareUpdateOptions = {})
   const api = useSoftwareUpdateApi(options.api);
   const mounted = useIsMounted();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; code: string | null } | null>(null);
 
   const perform = useCallback(
     async <T>(call: () => Promise<T>, fallback: string): Promise<T | null> => {
       setPending(true);
-      setError(null);
+      setFailure(null);
       try {
         return await call();
       } catch (err) {
-        if (mounted()) setError(softwareUpdateErrorMessage(err, fallback));
+        if (mounted()) {
+          setFailure({
+            message: softwareUpdateErrorMessage(err, fallback),
+            code: isPlatformApiError(err) ? (err.code ?? null) : null,
+          });
+        }
         return null;
       } finally {
         if (mounted()) setPending(false);
@@ -362,9 +420,14 @@ export function useSoftwareUpdateActions(options: UseSoftwareUpdateOptions = {})
     [api, perform],
   );
   const cancel = useCallback((id: string) => perform(() => api.cancelRun(id), 'Could not cancel the update.'), [api, perform]);
-  const reset = useCallback(() => setError(null), []);
+  const reset = useCallback(() => setFailure(null), []);
 
-  return useMemo(() => ({ pending, error, reset, start, cancel }), [pending, error, reset, start, cancel]);
+  const error = failure?.message ?? null;
+  const errorCode = failure?.code ?? null;
+  return useMemo(
+    () => ({ pending, error, errorCode, reset, start, cancel }),
+    [pending, error, errorCode, reset, start, cancel],
+  );
 }
 
 /**

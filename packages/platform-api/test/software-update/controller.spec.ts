@@ -11,7 +11,7 @@ import { JwtAuthGuard, PermissionsGuard, RolesGuard } from '../../src/identity/i
 import { SoftwareUpdateController } from '../../src/software-update/software-update.controller';
 import { registerSoftwareUpdateErrorCodes } from '../../src/software-update/software-update.errors';
 import { SoftwareUpdateService } from '../../src/software-update/software-update.service';
-import { harness, USER_ID } from './support';
+import { harness, USER_ID, writeCheck, writeDeployed } from './support';
 
 registerSoftwareUpdateErrorCodes();
 
@@ -63,6 +63,28 @@ describe('SoftwareUpdateController over HTTP', () => {
       expect(res.status).toBe(400);
     }
     expect(h.prisma.rows).toHaveLength(0);
+    await app.close();
+  });
+
+  it('400s a version that is not newer with its code and details', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0');
+    writeCheck(h.dir, { versionFloor: '1.5.0' });
+    const { app } = await boot(h);
+    const res = await request(app.getHttpServer())
+      .post('/api/admin/software-update/runs')
+      .send({ confirmation: 'UPDATE', backupFirst: false, appVersion: '1.5.0' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'SOFTWARE_UPDATE_VERSION_NOT_NEWER', details: { floor: '1.5.0', suggestedVersion: '1.5.1' } });
+    expect(h.prisma.rows).toHaveLength(0);
+    await app.close();
+  });
+
+  it('takes an optional ref on a check and refuses a bad one or an unknown key', async () => {
+    const { app } = await boot();
+    const check = () => request(app.getHttpServer()).post('/api/admin/software-update/check');
+    for (const body of [{}, { ref: 'release' }]) expect((await check().send(body)).status).toBe(202);
+    for (const body of [{ ref: '-x' }, { branch: 'main' }]) expect((await check().send(body)).status).toBe(400);
     await app.close();
   });
 

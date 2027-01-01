@@ -43,6 +43,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { nextReleaseVersion, releaseBumpFor, releaseVersionFloor } from '@marinoscar/platform-contract/software-update';
+
 import { cliName } from '../identity.js';
 import { readEnvFile, writeEnvFile } from './env-file.js';
 import { parseEnvExample } from './env-spec.js';
@@ -50,7 +52,6 @@ import { runCommand as defaultRunCommand } from './executor.js';
 import {
   assertMovesForward,
   currentVersion,
-  suggestNext,
   writeVersion,
 } from './app-version.js';
 
@@ -58,6 +59,10 @@ export interface VersionStepOptions {
   checkoutPath: string;
   /** An explicit `--app-version`. A malformed one stops the run. */
   requested?: string | undefined;
+  /** The version this server runs, which may be above the code's when a bump was never pushed. */
+  deployedVersion?: string | undefined;
+  /** The last deployed commit: a `feat` since then makes the automatic bump a minor one. */
+  deployedHead?: string | undefined;
   /** `--no-version-bump`. */
   disabled?: boolean | undefined;
   /**
@@ -95,6 +100,16 @@ async function git(
   return result.stdout.trim();
 }
 
+/** Commit subjects since the last deploy; none when that cannot be told, which makes the bump a patch. */
+async function subjects(options: VersionStepOptions): Promise<string[]> {
+  if (!options.deployedHead) return [];
+  try {
+    return (await git(options, ['log', '--format=%s', `${options.deployedHead}..HEAD`])).split('\n');
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Chooses the version, writes it, and commits -- in ONE step.
  *
@@ -113,8 +128,11 @@ export async function runVersionStep(
   // ⚠ A BAD `--app-version` STOPS THE RUN rather than falling back to the
   // suggestion. Deploying a different number from the one the operator typed
   // is the worst available outcome -- worse than refusing.
-  const version = options.requested ?? suggestNext(current);
-  assertMovesForward(version, current);
+  const floor = releaseVersionFloor(current, options.deployedVersion) ?? current;
+  const suggested =
+    options.requested === undefined ? nextReleaseVersion(floor, releaseBumpFor(await subjects(options))) : undefined;
+  const version = options.requested ?? suggested ?? floor;
+  assertMovesForward(version, floor);
 
   const baseSha = await git(options, ['rev-parse', 'HEAD']);
   const { changed } = writeVersion(options.checkoutPath, version, options.manifests);

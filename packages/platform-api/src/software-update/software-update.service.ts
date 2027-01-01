@@ -18,11 +18,16 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
+  compareReleaseVersions,
   EVENTS_PAGE_MAX,
+  nextReleaseVersion,
+  releaseVersionFloor,
+  releaseVersionProblem,
   SOFTWARE_UPDATE_CONFIRMATION,
   UPDATE_FORM_OPTIONS,
   UPDATE_STEPS,
   type CheckResult,
+  type SoftwareUpdateCheckRequest,
   type SoftwareUpdateEventsResponse,
   type SoftwareUpdateForm,
   type SoftwareUpdateRun,
@@ -43,6 +48,7 @@ import {
   SoftwareUpdateRunFinishedError,
   SoftwareUpdateRunNotFoundError,
   SoftwareUpdateRunnerNotInstalledError,
+  SoftwareUpdateVersionNotNewerError,
 } from './software-update.errors';
 import {
   SOFTWARE_UPDATE_AUDIT,
@@ -92,6 +98,25 @@ function isUniqueViolation(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
   // Prisma wraps the partial unique index as P2002; a raw driver error is 23505.
   return code === 'P2002' || code === '23505';
+}
+
+/**
+ * What a new version deploying `ref` must be above, and a version to offer.
+ * The check counts only when it looked at that ref: another ref's floor says
+ * nothing about this one. A runner from before `versionFloor` leaves the
+ * deployed version as the floor.
+ */
+function releaseBounds(
+  check: CheckResult | undefined,
+  ref: string | undefined,
+  deployedVersion: string | undefined,
+): { floor?: string; suggestedVersion?: string } {
+  const sameRef = check?.ok === true && check.remote?.ref === ref;
+  const floor = releaseVersionFloor(sameRef ? check.versionFloor : undefined, deployedVersion);
+  const suggested = check?.suggestedVersion;
+  if (floor === undefined) return suggested === undefined ? {} : { suggestedVersion: suggested };
+  const usable = suggested !== undefined && compareReleaseVersions(suggested, floor) > 0;
+  return { floor, suggestedVersion: usable ? suggested : nextReleaseVersion(floor) };
 }
 
 /**
@@ -159,10 +184,14 @@ export class SoftwareUpdateService {
     const layout = this.spool.layout();
     const check: CheckResult | undefined = layout !== undefined ? readCheckResult(layout) : undefined;
     const backup = await this.backupAvailability();
+    // Never offer a version `startRun` would refuse. With no suggestion from a
+    // check there is no default: the runner chooses the bump.
+    const appVersion =
+      check?.suggestedVersion === undefined ? undefined : releaseBounds(check, deployed.ref, deployed.version).suggestedVersion;
     return {
       defaults: {
         ...(deployed.ref !== undefined ? { ref: deployed.ref } : {}),
-        ...(check?.suggestedVersion !== undefined ? { appVersion: check.suggestedVersion } : {}),
+        ...(appVersion !== undefined ? { appVersion } : {}),
         backupFirst: backup.available,
       },
       options: UPDATE_FORM_OPTIONS.map((option) => ({ ...option })),
@@ -173,9 +202,14 @@ export class SoftwareUpdateService {
 
   // ---- POST /check ----------------------------------------------------------
 
-  /** Writes a `check` request. One file write, no job. */
-  async startCheck(actor: SoftwareUpdateActor): Promise<SoftwareUpdateCheckStarted> {
+  /**
+   * Writes a `check` request. One file write, no job. The ref goes into the
+   * payload only when it differs from the deployed one: an older runner rejects
+   * the `check` key.
+   */
+  async startCheck(actor: SoftwareUpdateActor, request: SoftwareUpdateCheckRequest = {}): Promise<SoftwareUpdateCheckStarted> {
     const { layout, secret } = this.requireReady();
+    const ref = request.ref !== undefined && request.ref !== (await this.deployed()).ref ? request.ref : undefined;
     const runId = randomUUID();
     writeRequestFile(
       layout,
@@ -187,6 +221,7 @@ export class SoftwareUpdateService {
           runId,
           issuedAt: new Date().toISOString(),
           requestedBy: { userId: actor.userId, credentialKind: actor.credentialKind },
+          ...(ref !== undefined ? { check: { ref } } : {}),
         },
         secret,
       ),
@@ -196,7 +231,7 @@ export class SoftwareUpdateService {
       actorUserId: actor.userId,
       targetType: SOFTWARE_UPDATE_AUDIT_TARGET_TYPE,
       targetId: runId,
-      meta: { credentialKind: actor.credentialKind },
+      meta: { credentialKind: actor.credentialKind, ...(ref !== undefined ? { ref } : {}) },
     });
     return { runId };
   }
@@ -206,11 +241,20 @@ export class SoftwareUpdateService {
   /**
    * Records a run and queues its prepare job.
    *
-   * @throws {@link SoftwareUpdateNotConfiguredError}, {@link SoftwareUpdateRunnerNotInstalledError} (409), {@link SoftwareUpdateActiveError} (409).
+   * @throws {@link SoftwareUpdateVersionNotNewerError} (400), {@link SoftwareUpdateNotConfiguredError}, {@link SoftwareUpdateRunnerNotInstalledError} (409), {@link SoftwareUpdateActiveError} (409).
    */
   async startRun(body: StartSoftwareUpdateRequest, actor: SoftwareUpdateActor): Promise<SoftwareUpdateRun> {
-    this.requireReady();
+    const { layout } = this.requireReady();
     const deployed = await this.deployed();
+    // Refused before anything is written: the host runner would only say so
+    // minutes into the update.
+    if (body.appVersion !== undefined) {
+      const { floor, suggestedVersion } = releaseBounds(readCheckResult(layout), body.ref ?? deployed.ref, deployed.version);
+      const problem = releaseVersionProblem(body.appVersion, floor, suggestedVersion);
+      if (problem !== undefined && floor !== undefined && suggestedVersion !== undefined) {
+        throw new SoftwareUpdateVersionNotNewerError(problem, floor, suggestedVersion);
+      }
+    }
     const id = randomUUID();
 
     try {

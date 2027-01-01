@@ -1,11 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { startSoftwareUpdateRequestSchema } from '@marinoscar/platform-contract/software-update';
 
 import { spoolLayout, writeRequestFile } from '../../src/software-update/spool';
 import { signEnvelope } from '../../src/software-update/signing';
-import { harness, makeRow, runnerStatus, SECRET, USER_ID, writeStatus } from './support';
+import { harness, makeRow, runnerStatus, SECRET, USER_ID, writeCheck, writeDeployed, writeStatus } from './support';
 
 const actor = { userId: USER_ID, credentialKind: 'pat' } as const;
 const body = startSoftwareUpdateRequestSchema.parse({ confirmation: 'UPDATE', backupFirst: false });
@@ -65,6 +65,57 @@ describe('SoftwareUpdateService.startRun', () => {
   });
 });
 
+describe('SoftwareUpdateService.startRun release version', () => {
+  const start = (h: ReturnType<typeof harness>, appVersion: string, ref?: string) =>
+    h.service.startRun({ ...body, appVersion, ...(ref === undefined ? {} : { ref }) }, actor);
+
+  it('refuses a version at or below the floor of the check, writing nothing', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0');
+    writeCheck(h.dir, { versionFloor: '1.6.0', suggestedVersion: '1.7.0' });
+    for (const version of ['1.6.0', '1.5.9']) {
+      await expect(start(h, version)).rejects.toMatchObject({
+        status: 400,
+        response: {
+          code: 'SOFTWARE_UPDATE_VERSION_NOT_NEWER',
+          message: expect.stringContaining('Use 1.7.0'),
+          details: { floor: '1.6.0', suggestedVersion: '1.7.0' },
+        },
+      });
+    }
+    expect(h.prisma.rows).toHaveLength(0);
+    expect(h.enqueueWithin).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    await expect(start(h, '1.6.1')).resolves.toMatchObject({ status: 'queued', appVersion: '1.6.1' });
+  });
+
+  it('falls back to the deployed version for a runner without versionFloor, whatever it suggested', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0');
+    writeCheck(h.dir, { suggestedVersion: '1.3.0' });
+    await expect(start(h, '1.4.0')).rejects.toMatchObject({
+      response: { details: { floor: '1.4.0', suggestedVersion: '1.4.1' } },
+    });
+    await expect(start(h, '1.4.1')).resolves.toMatchObject({ status: 'queued' });
+  });
+
+  it('ignores the floor of a failed check or of another ref', async () => {
+    for (const check of [{ ok: false }, { remote: { ref: 'other', sha: 'c'.repeat(40), commitsBehind: 0, latestTags: [] } }]) {
+      const h = harness();
+      writeDeployed(h.dir, '1.4.0');
+      writeCheck(h.dir, { versionFloor: '2.0.0', ...check });
+      await expect(start(h, '1.5.0')).resolves.toMatchObject({ status: 'queued' });
+    }
+  });
+
+  it('uses the floor of the check of the requested ref', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0');
+    writeCheck(h.dir, { versionFloor: '2.0.0' }, 'release');
+    await expect(start(h, '1.5.0', 'release')).rejects.toMatchObject({ response: { details: { floor: '2.0.0', suggestedVersion: '2.0.1' } } });
+  });
+});
+
 describe('request body validation (the contract schema behind the DTO)', () => {
   const parse = (input: unknown) => startSoftwareUpdateRequestSchema.safeParse(input);
 
@@ -94,6 +145,19 @@ describe('SoftwareUpdateService.startCheck', () => {
     const { runId } = await h.service.startCheck(actor);
     expect(existsSync(join(h.dir, 'requests', `${runId}.json`))).toBe(true);
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'software_update:check', targetId: runId }));
+  });
+
+  it('puts the ref in the signed payload only when it differs from the deployed one', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0', 'main');
+    const payload = async (request?: { ref?: string }) => {
+      const { runId } = await h.service.startCheck(actor, request);
+      return JSON.parse(readFileSync(join(h.dir, 'requests', `${runId}.json`), 'utf8')).payload;
+    };
+    expect(await payload()).not.toHaveProperty('check');
+    expect(await payload({})).not.toHaveProperty('check');
+    expect(await payload({ ref: 'main' })).not.toHaveProperty('check');
+    expect((await payload({ ref: 'release' })).check).toEqual({ ref: 'release' });
   });
 
   it('409s when not configured or the runner is not installed', async () => {
@@ -174,6 +238,21 @@ describe('SoftwareUpdateService reads', () => {
   it('getForm offers the backup when the port says it is available', async () => {
     const h = harness({ backup: { availability: async () => ({ available: true }), start: jest.fn(), status: jest.fn() } });
     expect((await h.service.getForm()).defaults.backupFirst).toBe(true);
+  });
+
+  it('getForm never offers a version that starting would refuse', async () => {
+    const h = harness();
+    writeDeployed(h.dir, '1.4.0');
+    expect((await h.service.getForm()).defaults.appVersion).toBeUndefined();
+
+    writeCheck(h.dir, { suggestedVersion: '1.3.1' }); // stale, from an older runner
+    expect((await h.service.getForm()).defaults.appVersion).toBe('1.4.1');
+
+    writeCheck(h.dir, { suggestedVersion: '1.6.0', versionFloor: '1.6.0' });
+    expect((await h.service.getForm()).defaults.appVersion).toBe('1.6.1');
+
+    writeCheck(h.dir, { suggestedVersion: '1.7.0', versionFloor: '1.6.0' });
+    expect((await h.service.getForm()).defaults.appVersion).toBe('1.7.0');
   });
 
   it('lists runs newest first with paging', async () => {

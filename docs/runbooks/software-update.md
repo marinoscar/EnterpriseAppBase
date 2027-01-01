@@ -48,14 +48,14 @@ A runner installed by an older CLI runs as root. Re-run the install (or any `dep
 
 ## 3. Check for updates
 
-1. In the page, press **Check for updates**. The runner fetches the remote and reports the commits behind, the latest tags and the suggested next version.
-2. With the API: `POST /api/admin/software-update/check`, then read `lastCheck` from `GET /api/admin/software-update`.
+1. In the page, press **Check for updates**. The runner fetches the remote and reports the commits behind, the latest tags and the suggested next version ([how it is chosen](../specs/vps-deploy.md#release-version-rules)).
+2. With the API: `POST /api/admin/software-update/check`, then read `lastCheck` from `GET /api/admin/software-update`. Send `{ "ref": "<ref>" }` to look at a ref other than the tracked one.
 
 A check is queued behind a running update (one runner at a time).
 
 ## 4. Run an update from the UI
 
-1. Press **Update**. Step 1: leave the ref empty to follow the tracked ref, or enter a branch, tag or commit. Set the app version, or tick **Don't bump the version**.
+1. Press **Update**. Step 1: leave the ref empty to follow the tracked ref, or enter a branch, tag or commit. Set the app version, or tick **Don't bump the version**. Leaving this step runs a check, so a wrong number is refused before anything starts.
 2. Step 2: choose options (the same toggles as the terminal UI; role and credential flags are not offered). Leave **Back up the database first** on unless it is disabled with a reason.
 3. Step 3: type `UPDATE` and confirm. The run starts at once.
 4. Watch the steps and the log. The application restarts partway through; the page shows "restarting" and reconnects by itself.
@@ -139,6 +139,9 @@ To see the holder: `cat /opt/infra/proxy/deploy.lock` (`pid`, `app`, `command`, 
 | `update-runner` step skipped, "needs root" | Not root and no passwordless sudo | Run the command the step printed |
 | Check fails with `CHECK_FAILED` and git says "dubious ownership" | A runner installed by an older CLI runs as root, and the checkout belongs to you | Re-run `sudo env "PATH=$PATH" <cli> deploy runner install --root <dir>` (or any `deploy update`); `runner status` then shows `User <you>` |
 | "Waiting for <app> <command>" for a long time | Another deploy on the host holds `deploy.lock` | Wait, or see [Several apps on one host](#9-several-apps-on-one-host) |
+| `400 SOFTWARE_UPDATE_VERSION_NOT_NEWER`, or a run that fails with `X is already taken. Use Y or another version above Z.` | The version equals the version in the code to deploy or the version the server runs | Use `Y` or a higher number, or leave the version empty |
+| `X is older than Z. Use Y or another version above Z.` | The version is below one of those two | As above ([rules](../specs/vps-deploy.md#release-version-rules)) |
+| The form says `The version could not be checked in advance.` | The runner's CLI predates the version floor, or the check did not answer in time | Run one `<cli> deploy update` with the current CLI; check `<cli> deploy runner status` |
 | `409 SOFTWARE_UPDATE_ACTIVE` | A run is queued or running; `details.activeRunId` names it | Wait, or cancel it |
 | `409 SOFTWARE_UPDATE_RUN_FINISHED` | Cancel on a finished run | None |
 | `400` on start | Wrong confirmation (must be exactly `UPDATE`), unsafe ref, bad version, or both `appVersion` and `noVersionBump` | Fix the body |

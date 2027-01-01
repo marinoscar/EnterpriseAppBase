@@ -226,6 +226,7 @@ async function performCheck(
   const result = await runCheck({
     deployRoot: options.deployRoot,
     runId: payload.runId,
+    ...(payload.check?.ref === undefined ? {} : { ref: payload.check.ref }),
     runCommand: options.runCommand ?? realRunCommand,
     redact,
     ...(options.now === undefined ? {} : { now: options.now }),

@@ -19,6 +19,7 @@ import { parseEnvExample, parseEnvFile } from '../env-spec.js';
 import { CommandFailedError } from '../executor.js';
 import { runInstall, type InstallOptions } from '../install.js';
 import { deployStatePath, readState, writeState, type DeployState } from '../state.js';
+import { deployedReleaseVersion } from '../release-base.js';
 import { runUpdate } from '../update.js';
 import {
   FAKE_GOOGLE_CLIENT_ID,
@@ -1564,5 +1565,93 @@ describe('a failed update does not poison the retry', () => {
     expect(failure?.message).toContain('required variable STACK_AGENT_TOKEN is missing a value');
     expect(failure?.message).toMatch(/older than the revision/);
     expect(failure?.message).toContain('deploy update');
+  });
+
+  // ---- A release version is judged as soon as it is given (#1260) ----------
+
+  /** The published code carries `version` in its manifests. */
+  function publishes(vps: ReturnType<typeof createFakeVps>, version: string): void {
+    vps.route(['git', 'show'], JSON.stringify({ version }));
+  }
+
+  /** Every argv that changes the checkout, the stack or the remote. */
+  function mutating(vps: ReturnType<typeof createFakeVps>, from: number): string[] {
+    const verbs = ['checkout', 'commit', 'push', 'reset', 'clone', 'up', 'down', 'build', 'run', 'exec', 'restart'];
+    return vps.invocations
+      .slice(from)
+      .filter((call) => call.argv.some((word) => verbs.includes(word)))
+      .map((call) => call.argv.join(' '));
+  }
+
+  it.each([
+    ['1.5.1', /1\.5\.1 is already taken\. Use 1\.5\.2 or another version above 1\.5\.1\./],
+    ['1.4.0', /1\.4\.0 is older than 1\.5\.1/],
+    ['1.6', /1\.6 is not a version/],
+  ])('refuses --app-version %s in preflight, touching nothing', async (appVersion, message) => {
+    const { vps, repo } = await installed();
+    publishes(vps, '1.5.1');
+    repo.remote = B;
+    const envPath = resolveEnvPath(vps.deployRoot) as string;
+    const envBefore = readFileSync(envPath, 'utf8');
+    const stateBefore = readFileSync(deployStatePath(vps.deployRoot), 'utf8');
+    const from = vps.invocations.length;
+
+    const run = updateRun(vps, { noVersionBump: false, appVersion });
+    await expect(run.promise).rejects.toThrow(message);
+
+    expect(run.outcomes.get('preflight')).toBe('failed');
+    expect(run.outcomes.has('fetch')).toBe(false);
+    expect(mutating(vps, from)).toEqual([]);
+    expect(repo).toMatchObject({ head: A, remote: B, commits: 0 });
+    expect(readFileSync(envPath, 'utf8')).toBe(envBefore);
+    expect(readFileSync(deployStatePath(vps.deployRoot), 'utf8')).toBe(stateBefore);
+  });
+
+  it('ignores --app-version with --no-version-bump', async () => {
+    const { vps, repo } = await installed();
+    publishes(vps, '1.5.1');
+    repo.remote = B;
+
+    await expect(updateRun(vps, { noVersionBump: true, appVersion: '1.0.0' }).promise).resolves.toMatchObject({
+      changed: true,
+    });
+  });
+
+  it('refuses a bad --app-version on an install at checkout, before any question', async () => {
+    const vps = vpsWithTemplate();
+    mkdirSync(join(vps.deployRoot, 'repo', 'apps', 'api'), { recursive: true });
+    writeFileSync(join(vps.deployRoot, 'repo', 'apps', 'api', 'package.json'), '{"version":"1.5.1"}\n');
+    const outcomes = new Map<string, string>();
+
+    await expect(
+      install(vps, {
+        noVersionBump: false,
+        appVersion: '1.5.1',
+        hooks: { onStepResult: (result) => outcomes.set(result.id, result.outcome) },
+      }),
+    ).rejects.toThrow(/1\.5\.1 is already taken/);
+
+    expect(outcomes.get('checkout')).toBe('failed');
+    expect(outcomes.has('environment')).toBe(false);
+    expect(resolveEnvPath(vps.deployRoot)).toBeUndefined();
+    expect(vps.calls('docker', 'compose')).toEqual([]);
+  });
+
+  // A no-op update skips the version step but still rewrites info.json: it must
+  // carry the running version over, or the next update hands out that number again.
+  it('still knows the version the server runs after a no-op update', async () => {
+    const { vps, repo } = await installed();
+    repo.pushFails = true;
+    repo.remote = B;
+    mkdirSync(join(vps.deployRoot, 'repo', 'apps', 'api'), { recursive: true });
+    writeFileSync(join(vps.deployRoot, 'repo', 'apps', 'api', 'package.json'), '{"version":"1.0.0"}\n');
+    await updateRun(vps, { noVersionBump: false }).promise;
+    expect(deployedReleaseVersion(vps.deployRoot, readState(vps.deployRoot))).toBe('1.0.1');
+    // The real push rollback takes the manifest back; the fake does not.
+    writeFileSync(join(vps.deployRoot, 'repo', 'apps', 'api', 'package.json'), '{"version":"1.0.0"}\n');
+
+    expect((await updateRun(vps, { noVersionBump: false }).promise).changed).toBe(false);
+
+    expect(deployedReleaseVersion(vps.deployRoot, readState(vps.deployRoot))).toBe('1.0.1');
   });
 });

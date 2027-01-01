@@ -1,6 +1,6 @@
 # @marinoscar/platform-contract/software-update
 
-The wire contract of the software update slice (epic #1228, story #1229): the signed request the API drops into the host spool, the files the host runner writes back (`status.json`, `events.jsonl`, `check.json`, `runner.json`) and every admin route under `/api/admin/software-update`, as zod schemas with their inferred types, plus the zod-free values (`constants.ts`): the update step list, the form options, the run, runner, step and event state lists, the git-ref check, `canonicalJson` and the limits. `@marinoscar/platform-api/software-update` wraps the schemas as DTOs, `@marinoscar/platform-web/software-update` reads the types and lists, and the CLI's host runner imports the constants and schemas to verify and answer requests. It depends on no other slice (`packages/platform-slices.json`).
+The wire contract of the software update slice (epic #1228, story #1229): the signed request the API drops into the host spool, the files the host runner writes back (`status.json`, `events.jsonl`, `check.json`, `runner.json`) and every admin route under `/api/admin/software-update`, as zod schemas with their inferred types, plus the zod-free values (`constants.ts`): the update step list, the form options, the run, runner, step and event state lists, the git-ref check, `canonicalJson` and the limits, and the release version rules (`release-version.ts`). `@marinoscar/platform-api/software-update` wraps the schemas as DTOs, `@marinoscar/platform-web/software-update` reads the types and lists, and the CLI's host runner imports the constants and schemas to verify and answer requests. It depends on no other slice (`packages/platform-slices.json`).
 
 ## Purpose and scope
 
@@ -28,6 +28,21 @@ import { canonicalJson, runnerRequestPayloadSchema } from '@marinoscar/platform-
 const payload = runnerRequestPayloadSchema.parse(candidate);
 const sig = createHmac('sha256', secret).update(canonicalJson(payload)).digest('hex');
 ```
+
+### Release versions
+
+The CLI, the API and the web form judge a version with the same zod-free functions, so a number one of them accepts is not refused by another ([the rules](../../../../docs/specs/vps-deploy.md#release-version-rules)).
+
+| Export | Answers |
+|---|---|
+| `isReleaseVersion` | Whether the value is `MAJOR.MINOR.PATCH` with no suffix |
+| `compareReleaseVersions` | The order of two versions; an unparseable value sorts below every version |
+| `releaseVersionFloor` | The highest valid version given: what a new one must be above |
+| `releaseBumpFor` | `minor` when a commit subject is a Conventional Commits `feat`, else `patch` |
+| `nextReleaseVersion` | The next minor or patch version above the floor |
+| `releaseVersionProblem` | Why a proposed version cannot be used, as a sentence, or `undefined` |
+
+The check shapes: `softwareUpdateCheckRequestSchema` is the optional `{ ref }` body of `POST /check`; the signed payload carries it as `check.ref`; `check.json` (`checkResultSchema`) carries `versionFloor`, `remote.version` and the error code `UNKNOWN_REF` for a ref the remote lacks. `versionFloor` and `remote.version` are optional, since an older runner omits them.
 
 ## Configuration
 
@@ -69,13 +84,15 @@ None of its own. The API slice's and the CLI's specs pin the step ids against `U
 
 ## Upgrade notes
 
-New in this version.
+- A version with a suffix (`1.4.0-rc.1`) is refused by the schemas.
+- A runner that does not know `check` rejects a request carrying it, so send `check.ref` only when it differs from the tracked ref.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | The runner rejects a request as `INVALID_REQUEST` | The payload has a key the strict schema does not know | Build it from `runnerRequestPayloadSchema`; do not add keys |
+| A `check` request with a ref is rejected as `INVALID_REQUEST` | The runner's CLI predates `check.ref` | Update the CLI on the server, or check without a ref |
 | `INVALID_SIGNATURE` for a correct secret | The signer used `JSON.stringify` rather than `canonicalJson` | Sign `canonicalJson(payload)` |
 
 ## Links

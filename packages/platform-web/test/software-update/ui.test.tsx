@@ -4,11 +4,12 @@
 // the body it sends), the progress view (step states, the restart banner, the
 // result), roll back prefilling the wizard, the history and the admin card.
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
-import { startSoftwareUpdateRequestSchema } from '@marinoscar/platform-contract/software-update';
+import { startSoftwareUpdateRequestSchema, type CheckResult } from '@marinoscar/platform-contract/software-update';
 
-import { NUMERIC_DATE_TIME, formatDateTime } from '../../src/core/index.js';
+import { NUMERIC_DATE_TIME, PlatformHostProvider, formatDateTime } from '../../src/core/index.js';
 import { createTestApiError } from '../../src/testing/index.js';
 import {
   SOFTWARE_UPDATE_PAGE_TITLE,
@@ -209,7 +210,254 @@ describe('SoftwareUpdateWizard', () => {
   });
 });
 
+describe('SoftwareUpdateWizard: the version check (#1260)', () => {
+  const versionField = () => screen.getByRole('textbox', { name: 'App version' });
+  const refField = () => screen.getByRole('textbox', { name: 'Ref' });
+  const next = () => screen.getByRole('button', { name: 'Next' });
+  const onOptions = () => screen.findByRole('switch', { name: 'Back up the database first' });
+  const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+  function checkResult(extra: Partial<CheckResult> = {}): CheckResult {
+    return {
+      v: 1,
+      runId: CHECK_ID,
+      checkedAt: new Date().toISOString(),
+      ok: true,
+      deployed: { version: '1.3.0' },
+      remote: { ref: 'main', sha: '99887766554433', commitsBehind: 4, latestTags: [], version: '1.5.0' },
+      versionFloor: '1.5.0',
+      suggestedVersion: '1.6.0',
+      ...extra,
+    };
+  }
+
+  type Props = Parameters<typeof SoftwareUpdateWizard>[0];
+  function wizard(props: Partial<Props> = {}) {
+    return (
+      <SoftwareUpdateWizard
+        open
+        form={form()}
+        backup={{ available: true }}
+        trackedRef="main"
+        deployedVersion="1.3.0"
+        onSubmit={() => {}}
+        onClose={() => {}}
+        {...props}
+      />
+    );
+  }
+  function renderWizard(answer: CheckResult | null = checkResult(), props: Partial<Props> = {}) {
+    const checkVersion = vi.fn<NonNullable<Props['checkVersion']>>(async () => answer);
+    const view = renderWith(hostWith({}), wizard({ checkVersion, ...props }));
+    return { checkVersion, ...view };
+  }
+
+  it('judges the version while typing, against the deployed version and a check of the chosen ref', () => {
+    const { checkVersion } = renderWizard(null, { lastCheck: checkResult({ checkedAt: '2026-01-01T00:00:00.000Z' }) });
+    type(versionField(), '1.5.0');
+    expect(versionField()).toBeInvalid();
+    expect(versionField()).toHaveAccessibleDescription(
+      '1.5.0 is already taken. Use 1.6.0 or another version above 1.5.0.',
+    );
+    expect(next()).toBeDisabled();
+
+    // The check looked at main, so another ref has only the deployed version to go by.
+    type(refField(), 'release/1.4');
+    expect(versionField()).toBeValid();
+    type(versionField(), '1.2.9');
+    expect(versionField()).toHaveAccessibleDescription(/1\.2\.9 is older than 1\.3\.0/);
+
+    type(versionField(), '1.9.0-rc.1');
+    expect(versionField()).toHaveAccessibleDescription(/is not a version/);
+    expect(checkVersion).not.toHaveBeenCalled();
+  });
+
+  it('checks the chosen ref on Next, stays on a version that is taken and offers the next one', async () => {
+    const answer = checkResult({ remote: { ref: 'v1.5.0', sha: 'aa', commitsBehind: 0, latestTags: [] } });
+    const { checkVersion } = renderWizard(answer);
+    type(refField(), ' v1.5.0 ');
+    type(versionField(), '1.4.5');
+    fireEvent.click(next());
+    expect(screen.getByRole('status')).toHaveTextContent('Checking this version…');
+    expect(screen.getByRole('button', { name: 'Checking…' })).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Checking…' }));
+
+    await waitFor(() => expect(versionField()).toBeInvalid());
+    expect(checkVersion).toHaveBeenCalledTimes(1);
+    expect(checkVersion).toHaveBeenCalledWith({ ref: 'v1.5.0', signal: expect.any(AbortSignal) });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(versionField()).toHaveAccessibleDescription(/1\.4\.5 is older than 1\.5\.0/);
+    expect(versionField()).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use 1.6.0' }));
+    expect(versionField()).toHaveValue('1.6.0');
+    expect(versionField()).toBeValid();
+    fireEvent.click(next());
+    await onOptions();
+    // The answer is less than a minute old: not asked for again.
+    expect(checkVersion).toHaveBeenCalledTimes(1);
+    fireEvent.click(next());
+    expect(screen.getByText('1.6.0')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be checked/)).toBeNull();
+  });
+
+  it('replaces an untouched suggestion that went stale, and continues', async () => {
+    renderWizard();
+    expect(versionField()).toHaveValue('1.4.0');
+    fireEvent.click(next());
+    await onOptions();
+    fireEvent.click(next());
+    expect(screen.getByText('1.6.0')).toBeInTheDocument();
+  });
+
+  it('checks an empty version too, and keeps it empty', async () => {
+    const { checkVersion } = renderWizard();
+    type(versionField(), '');
+    fireEvent.click(next());
+    await onOptions();
+    expect(checkVersion).toHaveBeenCalledTimes(1);
+    fireEvent.click(next());
+    expect(screen.getByText('The CLI’s suggestion')).toBeInTheDocument();
+  });
+
+  it('reuses a check of the same ref from the last minute, and asks again for an older one', async () => {
+    const fresh = renderWizard(null, { lastCheck: checkResult() });
+    fireEvent.click(next());
+    await onOptions();
+    expect(fresh.checkVersion).not.toHaveBeenCalled();
+    fresh.unmount();
+
+    const old = renderWizard(checkResult(), {
+      lastCheck: checkResult({ checkedAt: new Date(Date.now() - 61_000).toISOString() }),
+    });
+    fireEvent.click(next());
+    await onOptions();
+    expect(old.checkVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not check with "Don\'t bump the version"', () => {
+    const { checkVersion } = renderWizard();
+    fireEvent.click(screen.getByRole('checkbox', { name: "Don't bump the version" }));
+    goToReview();
+    expect(checkVersion).not.toHaveBeenCalled();
+    expect(screen.queryByText(/could not be checked/)).toBeNull();
+  });
+
+  it('puts an unknown ref on the ref field, until it is edited', async () => {
+    renderWizard(checkResult({ ok: false, error: { code: 'UNKNOWN_REF', message: 'x' }, remote: undefined }));
+    type(refField(), 'no-such-branch');
+    fireEvent.click(next());
+    await waitFor(() => expect(refField()).toBeInvalid());
+    expect(refField()).toHaveAccessibleDescription('no-such-branch was not found in the repository.');
+    expect(refField()).toHaveFocus();
+    type(refField(), 'main');
+    expect(refField()).toBeValid();
+  });
+
+  const { versionFloor: _floor, ...olderRunner } = checkResult();
+  it.each<[string, () => Promise<CheckResult | null>]>([
+    ['another failure', async () => checkResult({ ok: false, error: { code: 'CHECK_FAILED', message: 'x' } })],
+    ['no answer', async () => null],
+    ['a rejection', () => Promise.reject(new Error('x'))],
+    ['an older runner', async () => olderRunner],
+  ])('continues after %s, and says so on the review step', async (_name, checkVersion) => {
+    renderWizard(null, { checkVersion });
+    fireEvent.click(next());
+    await onOptions();
+    fireEvent.click(next());
+    expect(screen.getByText(/The version could not be checked in advance/)).toBeInTheDocument();
+    // An answer without a floor never replaces what is there.
+    expect(screen.getByText('1.4.0')).toBeInTheDocument();
+  });
+
+  it('notes a new major version without an error', () => {
+    renderWizard();
+    type(versionField(), '2.0.0');
+    expect(versionField()).toHaveAccessibleDescription('This is a new major version.');
+    expect(versionField()).toBeValid();
+  });
+
+  it('an edit, a close or an unmount ends the check, and a late answer changes nothing', async () => {
+    const pending: Array<{ signal: AbortSignal; resolve: (result: CheckResult) => void }> = [];
+    const checkVersion: NonNullable<Props['checkVersion']> = ({ signal }) =>
+      new Promise((resolve) => pending.push({ signal, resolve }));
+    const view = renderWizard(null, { checkVersion });
+    fireEvent.click(next());
+    type(versionField(), '1.7.0');
+    expect(pending[0]!.signal.aborted).toBe(true);
+    pending[0]!.resolve(checkResult());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(versionField()).toHaveValue('1.7.0');
+    expect(next()).toBeEnabled();
+
+    fireEvent.click(next());
+    view.rerender(
+      <PlatformHostProvider host={hostWith({})}>
+        <MemoryRouter>{wizard({ checkVersion, open: false })}</MemoryRouter>
+      </PlatformHostProvider>,
+    );
+    expect(pending[1]!.signal.aborted).toBe(true);
+    view.rerender(
+      <PlatformHostProvider host={hostWith({})}>
+        <MemoryRouter>{wizard({ checkVersion })}</MemoryRouter>
+      </PlatformHostProvider>,
+    );
+    fireEvent.click(next());
+    view.unmount();
+    expect(pending[2]!.signal.aborted).toBe(true);
+  });
+});
+
 describe('SoftwareUpdatePage: starting an update', () => {
+  it('returns to the version field when the API says the version is not newer', async () => {
+    const sentence = '1.4.0 is already taken. Use 1.4.1 or another version above 1.4.0.';
+    const check = (versionFloor: string, suggestedVersion: string): CheckResult => ({
+      v: 1,
+      runId: CHECK_ID,
+      checkedAt: new Date().toISOString(),
+      ok: true,
+      deployed: {},
+      remote: { ref: 'main', sha: '99887766554433', commitsBehind: 1, latestTags: [] },
+      versionFloor,
+      suggestedVersion,
+    });
+    let lastCheck: CheckResult | undefined;
+    const host = hostWith(
+      basics({
+        [`GET ${BASE}`]: () => status(lastCheck ? { lastCheck } : {}),
+        [`POST ${BASE}/check`]: () => {
+          lastCheck = check('1.3.0', '1.4.0');
+          return { runId: CHECK_ID };
+        },
+        [`POST ${BASE}/runs`]: () => {
+          // 1.4.0 was published, and seen by another check, while the form was open.
+          lastCheck = check('1.4.0', '1.4.1');
+          throw createTestApiError(400, sentence, 'SOFTWARE_UPDATE_VERSION_NOT_NEWER');
+        },
+      }),
+    );
+    renderWith(host, <SoftwareUpdatePage statusPollMs={0} checkPollMs={5} />);
+    const update = await screen.findByRole('button', { name: 'Update…' });
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    const dialog = await screen.findByRole('dialog', { name: 'Update the application' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
+    await within(dialog).findByRole('switch', { name: 'Back up the database first' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
+    expect(within(dialog).queryByText(/could not be checked/)).toBeNull();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Type UPDATE to confirm' }), { target: { value: 'UPDATE' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start update' }));
+
+    const version = await within(dialog).findByRole('textbox', { name: 'App version' });
+    expect(version).toHaveAccessibleDescription(sentence);
+    expect(version).toBeInvalid();
+    expect(version).toHaveFocus();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Use 1.4.1' }));
+    expect(version).toHaveValue('1.4.1');
+    expect(version).toBeValid();
+  });
+
   it('shows a 409 inline in the wizard, then follows the started run', async () => {
     let attempts = 0;
     const host = hostWith(
@@ -223,13 +471,15 @@ describe('SoftwareUpdatePage: starting an update', () => {
         [`GET ${BASE}/runs/${RUN_ID}/events`]: { events: [event(1, { message: 'Pulling main' })], nextAfter: 1, done: false },
       }),
     );
+    // No `POST /check` answer: the version cannot be checked, which never blocks.
     renderWith(host, <SoftwareUpdatePage statusPollMs={0} runPollMs={50} />);
     const update = await screen.findByRole('button', { name: 'Update…' });
     await waitFor(() => expect(update).toBeEnabled());
     fireEvent.click(update);
     const dialog = await screen.findByRole('dialog', { name: 'Update the application' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Next' }));
+    expect(within(dialog).getByText(/could not be checked in advance/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Type UPDATE to confirm' }), { target: { value: 'UPDATE' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start update' }));
     expect(await within(dialog).findByText(/already queued or running/)).toBeInTheDocument();
@@ -381,7 +631,7 @@ describe('SoftwareUpdatePage: failure and roll back', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Ref' })).toHaveValue('abcdef1234567890');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
     const force = form().options.find((option) => option.option === 'force')!;
-    expect(within(dialog).getByRole('switch', { name: force.label })).toBeChecked();
+    expect(await within(dialog).findByRole('switch', { name: force.label })).toBeChecked();
   });
 
   it('lists the history with status chips and from → to', async () => {

@@ -5,12 +5,13 @@ import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VERSIONED_MANIFESTS } from '../../../deploy/app-version.js';
+import type { runCommand } from '../../../deploy/executor.js';
 import type { DeployState } from '../../../deploy/state.js';
 import type { UpdateOptions } from '../../../deploy/update.js';
 
 // =============================================================================
-// `updateFields`/`performUpdate`'s own logic (issue #648): the version-override
-// field this screen adds to `deploy update`.
+// `refField`/`versionField`/`lookUpRelease`/`performUpdate`'s own logic (issues
+// #648, #1260): the ref and version questions of `deploy update`.
 //
 // `runUpdate` is mocked so `performUpdate` is exercised as a PURE translation
 // from answers to the options object it hands over -- the pipeline itself
@@ -23,7 +24,7 @@ vi.mock('../../../deploy/update.js', async (importOriginal) => {
 });
 
 import { runUpdate } from '../../../deploy/update.js';
-import { performUpdate, updateFields } from './update.js';
+import { lookUpRelease, performUpdate, refField, versionField } from './update.js';
 
 const runUpdateMock = vi.mocked(runUpdate);
 
@@ -48,67 +49,86 @@ function deployRootWithVersion(version: string): string {
   return deployRoot;
 }
 
-describe('updateFields', () => {
-  it('returns exactly the __ref and __app_version fields, in that order', () => {
-    const deployRoot = deployRootWithVersion('1.0.0');
-    expect(updateFields(undefined, deployRoot).map((field) => field.key)).toEqual([
-      '__ref',
-      '__app_version',
-    ]);
+describe('refField', () => {
+  it('prefills __ref from the recorded state', () => {
+    const field = refField({ ref: 'release/9.0' } as unknown as DeployState);
+
+    expect(field).toMatchObject({ key: '__ref', placeholder: 'release/9.0', prefilled: true });
   });
 
-  it('prefills __ref from the recorded state, as before', () => {
-    const deployRoot = deployRootWithVersion('1.0.0');
-    const state = { ref: 'release/9.0' } as unknown as DeployState;
+  it('has nothing to prefill without a record', () => {
+    expect(refField(undefined)).toMatchObject({ key: '__ref', placeholder: '', prefilled: false });
+  });
+});
 
-    const refField = updateFields(state, deployRoot).find((field) => field.key === '__ref');
+describe('versionField', () => {
+  const field = versionField({ floor: '2.3.4', suggested: '2.4.0' });
+  const validate = (value: string) => {
+    if (field.validate === undefined) throw new Error('the __app_version field lost its validate');
+    return field.validate(value);
+  };
 
-    expect(refField?.placeholder).toBe('release/9.0');
-    expect(refField?.prefilled).toBe(true);
+  it('offers the suggestion, and says what a typed version must be above', () => {
+    expect(field).toMatchObject({ key: '__app_version', placeholder: '2.4.0', prefilled: false });
+    expect(field.help).toContain('Enter takes 2.4.0');
+    expect(field.help).toContain('above 2.3.4');
   });
 
-  it('prefills __app_version with the suggested patch bump of the checkout\'s current version', () => {
-    const deployRoot = deployRootWithVersion('2.3.4');
-
-    const versionField = updateFields(undefined, deployRoot).find(
-      (field) => field.key === '__app_version',
-    );
-
-    expect(versionField?.placeholder).toBe('2.3.5');
-    expect(versionField?.prefilled).toBe(true);
-    expect(versionField?.help).toContain('2.3.4');
+  it('accepts empty, the suggestion, and anything above the floor', () => {
+    for (const value of ['', '2.4.0', '2.3.5', '3.0.0']) expect(validate(value), value).toBeUndefined();
   });
 
-  describe('__app_version validate', () => {
-    function versionField(version: string) {
-      const deployRoot = deployRootWithVersion(version);
-      const field = updateFields(undefined, deployRoot).find(
-        (candidate) => candidate.key === '__app_version',
-      );
-      if (field?.validate === undefined) throw new Error('the __app_version field lost its validate');
-      return field.validate;
-    }
+  it('rejects a version that is not above the floor', () => {
+    expect(validate('2.3.4')).toBe('2.3.4 is already taken. Use 2.4.0 or another version above 2.3.4.');
+    expect(validate('1.0.0')).toBe('1.0.0 is older than 2.3.4. Use 2.4.0 or another version above 2.3.4.');
+  });
 
-    it('validates an empty string - "keep the suggestion" - with no error', () => {
-      expect(versionField('2.3.4')('')).toBeUndefined();
-    });
+  it('rejects a malformed version outright', () => {
+    expect(validate('not-a-version')).toMatch(/not a version/);
+  });
+});
 
-    it('validates the suggested bump itself with no error', () => {
-      expect(versionField('2.3.4')('2.3.5')).toBeUndefined();
-    });
+describe('lookUpRelease', () => {
+  /** A fake git: `published` is the manifest version of the remote's `main`. */
+  function gitOf(published: string | undefined, fetchFails = false): typeof runCommand {
+    return (async (argv: readonly string[]) => {
+      const answer = (stdout: string, exitCode = 0) => ({
+        argv: [...argv],
+        cwd: '/',
+        exitCode,
+        stdout,
+        stderr: '',
+        durationMs: 0,
+        timedOut: false,
+      });
+      if (argv[1] === 'fetch' && fetchFails) throw new Error('could not resolve host');
+      if (argv[1] === 'rev-parse') {
+        return argv.at(-1)?.includes('nope') ? answer('', 1) : answer('a'.repeat(40));
+      }
+      if (argv[1] === 'show' && published !== undefined) return answer(JSON.stringify({ version: published }));
+      return answer('', argv[1] === 'show' ? 128 : 0);
+    }) as typeof runCommand;
+  }
 
-    it('validates anything that sorts above the current version with no error', () => {
-      expect(versionField('2.3.4')('3.0.0')).toBeUndefined();
-    });
+  const state = { ref: 'main', commitSha: 'b'.repeat(40) } as unknown as DeployState;
 
-    it('rejects a version that does not sort above the current one, with the backend\'s own message', () => {
-      expect(versionField('2.3.4')('2.3.4')).toMatch(/does not sort above/);
-      expect(versionField('2.3.4')('1.0.0')).toMatch(/does not sort above/);
-    });
+  it('judges against the published version of the ref, the tracked one when empty', async () => {
+    const result = await lookUpRelease(deployRootWithVersion('1.0.0'), state, '', gitOf('1.5.1'));
 
-    it('rejects a malformed version outright', () => {
-      expect(versionField('2.3.4')('not-a-version')).toMatch(/not a version/);
-    });
+    expect(result).toEqual({ kind: 'release', floor: '1.5.1', suggested: '1.5.2', note: 'main is at 1.5.1.' });
+  });
+
+  it('answers unknown-ref with the message', async () => {
+    const result = await lookUpRelease(deployRootWithVersion('1.0.0'), state, 'nope', gitOf('1.5.1'));
+
+    expect(result).toEqual({ kind: 'unknown-ref', message: 'The remote has no ref nope' });
+  });
+
+  it('falls back to this server, and says so, when the remote cannot be reached', async () => {
+    const result = await lookUpRelease(deployRootWithVersion('2.3.4'), state, '', gitOf('9.0.0', true));
+
+    expect(result).toMatchObject({ kind: 'release', floor: '2.3.4', suggested: '2.3.5' });
+    expect(result).toHaveProperty('note', expect.stringContaining('judging against this server only'));
   });
 });
 

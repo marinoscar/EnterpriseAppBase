@@ -565,3 +565,57 @@ describe('runVersionStep with a custom manifest list', () => {
     for (const relative of VERSIONED_MANIFESTS) expect(versionOf(repo, relative)).toBe('1.2.3');
   });
 });
+
+describe('runVersionStep: the floor and the automatic bump (#1260)', () => {
+  /** A repository at `version`, then one commit per subject; returns the deployed sha too. */
+  function since(version: string, ...subjectsSince: string[]): { repo: string; deployedHead: string } {
+    const repo = makeRepo(version);
+    const deployedHead = git(repo, 'rev-parse', 'HEAD');
+    for (const subject of subjectsSince) git(repo, 'commit', '--quiet', '--allow-empty', '-m', subject);
+    return { repo, deployedHead };
+  }
+
+  it('raises the minor for a feat since the last deploy', async () => {
+    const { repo, deployedHead } = since('1.5.3', 'fix: a', 'feat(web): b', 'docs: c');
+
+    expect((await runVersionStep({ checkoutPath: repo, deployedHead })).version).toBe('1.6.0');
+  });
+
+  it('never raises the major, even for a breaking feat', async () => {
+    const { repo, deployedHead } = since('1.5.3', 'feat!: b');
+
+    expect((await runVersionStep({ checkoutPath: repo, deployedHead })).version).toBe('1.6.0');
+  });
+
+  it('ignores a feat that was already deployed', async () => {
+    const repo = since('1.5.3', 'feat: old').repo;
+    const deployedHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'fix: new');
+
+    expect((await runVersionStep({ checkoutPath: repo, deployedHead })).version).toBe('1.5.4');
+  });
+
+  it('raises the patch when the log cannot be read', async () => {
+    const { repo } = since('1.5.3', 'feat: b');
+
+    expect((await runVersionStep({ checkoutPath: repo, deployedHead: 'f'.repeat(40) })).version).toBe('1.5.4');
+  });
+
+  it('starts from the version the server runs when it is above the code', async () => {
+    const repo = makeRepo('1.5.0');
+
+    expect((await runVersionStep({ checkoutPath: repo, deployedVersion: '1.7.0' })).version).toBe('1.7.1');
+    expect(readFileSync(join(repo, VERSIONED_MANIFESTS[0]), 'utf8')).toContain('"version": "1.7.1"');
+  });
+
+  it('refuses a requested version below the version the server runs, untouched', async () => {
+    const repo = makeRepo('1.5.0');
+    const before = git(repo, 'rev-parse', 'HEAD');
+
+    await expect(
+      runVersionStep({ checkoutPath: repo, requested: '1.6.0', deployedVersion: '1.7.0' }),
+    ).rejects.toThrow('1.6.0 is older than 1.7.0. Use 1.7.1 or another version above 1.7.0.');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(before);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+  });
+});

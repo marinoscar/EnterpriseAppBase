@@ -1,12 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { Box, Text } from 'ink';
+import Spinner from 'ink-spinner';
+import { useEffect, useState, type ReactNode } from 'react';
 
-import { assertMovesForward, currentVersion, suggestNext } from '../../../deploy/app-version.js';
+import { releaseVersionProblem } from '@marinoscar/platform-contract/software-update';
 import { runCommand, withSignal } from '../../../deploy/executor.js';
 import type { DeployHooks } from '../../../deploy/hooks.js';
 import { DEFAULT_APPS_ROOT, deployRootFor } from '../../../deploy/layout.js';
+import { localReleaseBase, readReleaseBase, UnknownRefError } from '../../../deploy/release-base.js';
 import { readState, type DeployState } from '../../../deploy/state.js';
 import { runUpdate } from '../../../deploy/update.js';
-import { checkoutPathFor } from '../../../deploy/version-step.js';
 import {
   advancedDefaults,
   advancedFields,
@@ -28,6 +30,7 @@ import {
 import { optionsFromToggles, UPDATE_TOGGLES } from './flags-model.js';
 import type { AppName } from './install-model.js';
 import type { FieldSpec } from './model.js';
+import { Frame } from '../../layout.js';
 import { RunFrame, useDeployRun } from './run.js';
 import { rerunCommand } from './run-model.js';
 
@@ -70,7 +73,9 @@ type Step =
       defaults: AdvancedSettings;
       state: DeployState | undefined;
     }
-  | { kind: 'questions'; target: Target; fields: readonly FieldSpec[] }
+  | { kind: 'ref'; target: Target; error?: string | undefined }
+  | { kind: 'checking'; target: Target; ref: string }
+  | { kind: 'version'; target: Target; ref: string; release: ReleaseAnswer }
   | { kind: 'flags'; target: Target; answers: ReadonlyMap<string, string> }
   | { kind: 'confirm'; target: Target; answers: ReadonlyMap<string, string> };
 
@@ -79,7 +84,7 @@ export function UpdateScreen({ onDone, located }: UpdateScreenProps): ReactNode 
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   // Off while a text field owns the keyboard, on everywhere else - including
   // during the run, where Esc is the two-press cancel.
-  const escapeActive = step.kind !== 'name' && step.kind !== 'questions' && step.kind !== 'advanced';
+  const escapeActive = step.kind !== 'name' && step.kind !== 'ref' && step.kind !== 'version' && step.kind !== 'advanced';
   const run = useDeployRun({ onEscape: onDone, escapeActive });
 
   if (run.phase.kind !== 'idle') return <RunFrame action="update" run={run} />;
@@ -118,24 +123,57 @@ export function UpdateScreen({ onDone, located }: UpdateScreenProps): ReactNode 
             settings.deployRoot === step.defaults.deployRoot
               ? step.state
               : recordFor(settings.deployRoot);
-          setStep({
-            kind: 'questions',
-            target: { name: step.name, settings, state },
-            fields: updateFields(state, settings.deployRoot),
-          });
+          setStep({ kind: 'ref', target: { name: step.name, settings, state } });
         }}
       />
     );
   }
 
-  if (step.kind === 'questions') {
+  if (step.kind === 'ref') {
     return (
       <FieldWizard
+        key="ref"
         title={`Update — ${step.target.name.display}`}
         subtitle={`At ${step.target.settings.deployRoot}`}
-        fields={step.fields}
+        fields={[refField(step.target.state)]}
+        initialError={step.error}
         onComplete={(answers) => {
-          setStep({ kind: 'flags', target: step.target, answers });
+          setStep({ kind: 'checking', target: step.target, ref: answers.get('__ref') ?? '' });
+        }}
+      />
+    );
+  }
+
+  if (step.kind === 'checking') {
+    return (
+      <CheckingStep
+        title={`Update — ${step.target.name.display}`}
+        target={step.target}
+        gitRef={step.ref}
+        onResult={(result) => {
+          setStep(
+            result.kind === 'unknown-ref'
+              ? { kind: 'ref', target: step.target, error: result.message }
+              : { kind: 'version', target: step.target, ref: step.ref, release: result },
+          );
+        }}
+      />
+    );
+  }
+
+  if (step.kind === 'version') {
+    return (
+      <FieldWizard
+        key="version"
+        title={`Update — ${step.target.name.display}`}
+        subtitle={step.release.note}
+        fields={[versionField(step.release)]}
+        onComplete={(answers) => {
+          setStep({
+            kind: 'flags',
+            target: step.target,
+            answers: new Map([['__ref', step.ref], ...answers]),
+          });
         }}
       />
     );
@@ -205,54 +243,121 @@ function recordFor(deployRoot: string): DeployState | undefined {
   }
 }
 
-/**
- * The text-valued flags update takes.
- *
- * ⚠ `__ref`'s placeholder is the RECORDED ref, so pressing Enter through it
- * keeps the branch this deployment is actually following. An empty
- * placeholder stores `''`, which the call below reads as "not given" and
- * leaves off entirely - `runUpdate` then follows whatever the state records,
- * rather than being told to move to a ref the operator never typed.
- *
- * ⚠ `__app_version`'s placeholder is a COMPUTED SUGGESTION, not a fact on
- * disk like every other prefilled field here - which is exactly why its
- * value never reaches the printed rerun command (`rerunCommand` only emits a
- * flag it finds in the values map it is given, and update.tsx's `onYes`
- * deliberately does not add this field to that map): a suggestion computed
- * now and replayed verbatim later, after the real "current version" has
- * moved, would pin the wrong number rather than re-suggest a fresh one.
- */
-export function updateFields(state: DeployState | undefined, deployRoot: string): FieldSpec[] {
-  const current = currentVersion(checkoutPathFor(deployRoot));
-  const suggested = suggestNext(current);
+/** What the version question is judged against, and a line saying where that came from. */
+export interface ReleaseAnswer {
+  kind: 'release';
+  floor: string;
+  suggested: string;
+  note: string;
+}
 
-  return [
-    {
-      key: '__ref',
-      label: 'ref',
-      help: 'Branch, tag or commit to move to. Empty follows the one this deployment already tracks.',
-      placeholder: state?.ref ?? '',
-      secret: false,
-      prefilled: state?.ref !== undefined,
-    },
-    {
-      key: '__app_version',
-      label: 'version',
-      help: `Release version this deploy is recorded as. Must sort above the current one (${current}).`,
-      placeholder: suggested,
-      secret: false,
-      prefilled: true,
-      validate: (value) => {
-        if (value === '') return undefined;
-        try {
-          assertMovesForward(value, current);
-          return undefined;
-        } catch (error) {
-          return error instanceof Error ? error.message : String(error);
-        }
+/** What looking at the remote came to. */
+export type ReleaseLookup = ReleaseAnswer | { kind: 'unknown-ref'; message: string };
+
+/**
+ * Looks at the code the update would deploy, so the version is judged against
+ * it HERE and not minutes into the run (#1260). When the remote cannot be
+ * reached, this server's own version stands in and the note says so; the run
+ * then reports the real connection problem.
+ */
+export async function lookUpRelease(
+  deployRoot: string,
+  state: DeployState | undefined,
+  gitRef: string,
+  run: typeof runCommand = runCommand,
+): Promise<ReleaseLookup> {
+  try {
+    const base = await readReleaseBase({
+      deployRoot,
+      state,
+      ...(gitRef === '' ? {} : { ref: gitRef }),
+      runCommand: run,
+    });
+    const running = base.deployedVersion === undefined ? '' : `This server runs ${base.deployedVersion}. `;
+    return {
+      kind: 'release',
+      floor: base.floor,
+      suggested: base.suggested,
+      note: `${running}${base.ref} is at ${base.targetVersion ?? 'no version'}.`,
+    };
+  } catch (error) {
+    if (error instanceof UnknownRefError) return { kind: 'unknown-ref', message: error.message };
+  }
+  const local = localReleaseBase(deployRoot, state);
+  return {
+    kind: 'release',
+    ...local,
+    note: 'Could not read the published version; judging against this server only.',
+  };
+}
+
+function CheckingStep({
+  title,
+  target,
+  gitRef,
+  onResult,
+}: {
+  title: string;
+  target: Target;
+  gitRef: string;
+  onResult: (result: ReleaseLookup) => void;
+}): ReactNode {
+  useEffect(() => {
+    const controller = new AbortController();
+    void lookUpRelease(target.settings.deployRoot, target.state, gitRef, withSignal(runCommand, controller.signal)).then(
+      (result) => {
+        if (!controller.signal.aborted) onResult(result);
       },
-    },
-  ];
+    );
+    return () => controller.abort();
+    // One lookup per mount: the step is replaced by its result.
+  }, []);
+
+  return (
+    <Frame title={title} hints={['esc back']}>
+      <Box>
+        <Text>
+          <Spinner type="dots" /> Checking which version is published…
+        </Text>
+      </Box>
+    </Frame>
+  );
+}
+
+/**
+ * ⚠ The placeholder is the RECORDED ref, so pressing Enter through it keeps
+ * the branch this deployment is actually following. An empty placeholder
+ * stores `''`, which the calls below read as "not given": `runUpdate` then
+ * follows whatever the state records.
+ */
+export function refField(state: DeployState | undefined): FieldSpec {
+  return {
+    key: '__ref',
+    label: 'ref',
+    help: 'Branch, tag or commit to move to. Empty follows the one this deployment already tracks.',
+    placeholder: state?.ref ?? '',
+    secret: false,
+    prefilled: state?.ref !== undefined,
+  };
+}
+
+/**
+ * ⚠ The placeholder is a COMPUTED SUGGESTION, not a fact on disk - which is
+ * why its value never reaches the printed rerun command: a suggestion computed
+ * now and replayed later, after the version has moved, would pin the wrong
+ * number rather than re-suggest a fresh one.
+ */
+export function versionField(release: Pick<ReleaseAnswer, 'floor' | 'suggested'>): FieldSpec {
+  return {
+    key: '__app_version',
+    label: 'version',
+    help: `The version this update is released as. Enter takes ${release.suggested}; your own must be above ${release.floor}.`,
+    placeholder: release.suggested,
+    secret: false,
+    prefilled: false,
+    validate: (value) =>
+      value === '' ? undefined : releaseVersionProblem(value, release.floor, release.suggested),
+  };
 }
 
 export async function performUpdate(

@@ -8,6 +8,13 @@ Let an administrator update the deployed application from the admin UI, with the
 - **Current version.** The deployed version, commit, ref and deploy time, and whether the host update runner is installed (with its CLI name and version as a tooltip, and "runs as <user>" when `runner.json` records it). Without a runner the page shows the copyable `sudo env "PATH=$PATH" <cli> deploy runner install`; on a deployment with no update spool or runner secret it says to run the CLI's `deploy update` once, and Update stays disabled.
 - **Check for updates.** Asks the host runner (`POST /check`) and waits for its answer (re-reading the status until `lastCheck.runId` is the request's, up to two minutes): up to date, or N commits behind on the tracked ref, the latest tags and the suggested version; or the check's error.
 - **The wizard** (a Dialog with a Stepper, full screen on phones): Version (a ref, empty to follow the tracked branch, checked with the contract's `isValidUpdateRef`; the app version, prefilled; "Don't bump the version"), Options (a switch per `form.options`, and "Back up the database first", disabled with the reason when no backup can be taken), Review (a summary and the typed word `UPDATE`). A refusal (400, 409) shows inside the dialog.
+- **The version is checked before the other steps.** While typing, it is judged by the contract's `releaseVersionProblem` against the higher of the deployed version and the `versionFloor` of a check of the chosen ref. Next on the Version step checks that ref (`POST /check` with the ref; every second, at most 30 seconds; a check of the same ref from the last minute is reused; skipped with "Don't bump the version"):
+  - a version that is taken or too old keeps the person on the step, with the reason under the field and "Use <version>";
+  - a suggestion nobody edited is replaced when a fresher one exists;
+  - a ref the remote does not have (`UNKNOWN_REF`) is an error on the ref field;
+  - any other failure, a timeout or an older runner (no `versionFloor`) does not block: Review says the version could not be checked in advance.
+
+  A higher major number gets a note, not an error. Editing the step, or closing the dialog, ends the wait. If `POST /runs` still answers `SOFTWARE_UPDATE_VERSION_NOT_NEWER`, the wizard returns to the version field with the API's sentence.
 - **Progress.** The run's status, elapsed time, a progress bar over the steps, each step with its state icon, duration and detail, the current progress line, and a live log (the last 2000 events), read every 2 seconds while the run is active and the tab visible. An update recreates the API container partway through: while requests get no answer, or a 502, 503 or 504, a banner says the server is restarting and the view keeps reconnecting, backing off to 5 seconds. Cancel asks first.
 - **Result.** Succeeded: "Updated from A to B" (or "Already up to date"), the duration and the copyable journal path. Failed, lost or cancelled: the error code explained in plain words and, when the run has a roll-back plan, "Roll back", which opens the wizard with the plan's ref and "Rebuild even when nothing moved" on.
 - **History.** Every run, newest first, server-paginated: started, status, from → to, requested by, duration. A run's Started cell (or its View row action) shows it in the run view.
@@ -46,9 +53,13 @@ const SoftwareUpdatePage = lazy(() => import('@marinoscar/platform-web/software-
 | `SoftwareUpdatePage` `slots` | `SoftwareUpdatePageSlots` | none | The page-slot contract (`Header`, `BeforeContent`, `Sections`, `AfterContent`) |
 | `SoftwareUpdatePage` `statusPollMs` | `number` | `15000` | How often the status is re-read while no run is shown (picks up a run started from the CLI or an API client); `0` never |
 | `SoftwareUpdatePage` `runPollMs` | `number` | `2000` | The progress view's poll period |
-| `SoftwareUpdatePage` `checkPollMs` | `number` | `2000` | How often "Check for updates" re-reads the status while waiting |
+| `SoftwareUpdatePage` `checkPollMs` | `number` | `2000`, and `1000` in the wizard | How often "Check for updates" and the wizard's version check re-read the status while waiting |
 | `useSoftwareUpdateRunProgress` `options` | `{ intervalMs?, maxBackoffMs?, logLimit? }` | 2 s, 5 s, 2000 | The poll period, the longest back-off while the server restarts, and how many events to keep |
 | `useSoftwareUpdateCheck` `options` | `{ pollMs?, timeoutMs? }` | 2 s, 120 s | The wait for the runner's answer |
+| `useSoftwareUpdateCheck` `check(input)` | `{ ref?, signal? }` | the tracked ref | The ref to look at, and a signal that ends the wait (resolves null, no error) |
+| `SoftwareUpdateWizard` `deployedVersion`, `lastCheck` | `string`, `CheckResult` | none | What the version is judged against while typing |
+| `SoftwareUpdateWizard` `checkVersion` | `(input: { ref?, signal }) => Promise<CheckResult \| null>` | none | The check on Next, e.g. `useSoftwareUpdateCheck({ pollMs: 1000, timeoutMs: 30000 }).check`; without it Next asks nobody |
+| `SoftwareUpdateWizard` `errorCode` | `string` | none | `useSoftwareUpdateActions().errorCode`, so a refused version shows on its field |
 
 ## Extension-point catalog
 
@@ -59,7 +70,7 @@ The extension ladder and a recipe per extension: [docs/EXTENDING.md](../../../..
 | `createSoftwareUpdateApi` | hook | `createSoftwareUpdateApi(api: PlatformApiClient): SoftwareUpdateApi` | Call the software update routes outside the hooks | experimental | [example](../../../../apps/web/src/__tests__/pages/Admin/SoftwareUpdatePage.wire.test.tsx) |
 | `SoftwareUpdatePage` | component | `SoftwareUpdatePage(props?: SoftwareUpdatePageProps): ReactElement` | Route the Software update page | experimental | [example](../../../../apps/web/src/App.tsx) |
 | `SoftwareUpdatePageSlots` | slot | `PageSlotsBase` | Add a notice or a section, or replace the header, without a fork | experimental | [example](../../../../apps/web/src/__tests__/pages/Admin/SoftwareUpdatePage.wire.test.tsx) |
-| `SoftwareUpdateWizard` | component | `SoftwareUpdateWizard(props: { open; form; backup; trackedRef?; initial?; pending?; error?; onSubmit; onClose }): ReactElement` | The update form on a page of your own | experimental | [example](../../../../apps/web/src/__tests__/pages/Admin/SoftwareUpdatePage.wire.test.tsx) |
+| `SoftwareUpdateWizard` | component | `SoftwareUpdateWizard(props: { open; form; backup; trackedRef?; deployedVersion?; lastCheck?; checkVersion?; initial?; pending?; error?; errorCode?; onSubmit; onClose }): ReactElement` | The update form on a page of your own | experimental | [example](../../../../apps/web/src/__tests__/pages/Admin/SoftwareUpdatePage.wire.test.tsx) |
 | `SoftwareUpdateRunView` | component | `SoftwareUpdateRunView(props: { runId; fallbackSteps?; canWrite; onRollback?; onFinished?; onClose?; pollIntervalMs? }): ReactElement` | Follow one run (progress, log, result) on a page of your own | experimental | [example](../../../../apps/web/src/__tests__/pages/Admin/SoftwareUpdatePage.wire.test.tsx) |
 | `softwareUpdateAdminSections` | component | `{ operations: readonly SoftwareUpdateSettingsCard[] }` | The Operations card (`software_update:read`) | experimental | [example](../../../../apps/web/src/config/adminSections.tsx) |
 
@@ -77,7 +88,7 @@ Reads need `software_update:read`, writes (check, start, cancel) `software_updat
 - **Page slots.** The packaged-page slot contract (`PageSlotsBase`, [Page slots](../core/README.md#page-slots)): `Header` (gets `{ title, description, readOnly, actions: null }`), `BeforeContent`, `Sections` (`top` and `bottom`) and `AfterContent`. With no slot the markup is the page's own.
 - **Phones.** The version facts take two columns, the buttons stack, the wizard opens full screen, and the history draws its card list below 600 px.
 - **Words, not colour.** Run statuses are labelled chips; each step's icon carries its state as its accessible name, and the state is repeated in text.
-- **Accessibility.** Buttons are at least 44 px high, dialogs are labelled, the log is a `role="log"` region, the restart banner is a `role="status"` region and the progress bar names how many steps finished.
+- **Accessibility.** Buttons are at least 44 px high, dialogs are labelled, the log is a `role="log"` region, the restart banner and "Checking this version…" are `role="status"` regions, a version or ref error is tied to its field, which takes the focus, and the progress bar names how many steps finished.
 
 ## Infra
 
@@ -90,7 +101,7 @@ None client-side. The API audits `software_update:start`, `:cancel` and `:check`
 ## Security notes
 
 - The browser never runs anything on the host: it posts a request the API signs and drops into the spool, and the host runner verifies it.
-- The wizard checks the ref and version only to spare a round trip; the API validates every body again.
+- The wizard checks the ref and version only to report a mistake early; the API validates every body again.
 - No key, secret or token is handled by this slice; log lines arrive redacted by the runner.
 
 ## Conformance suite
@@ -99,7 +110,7 @@ None of its own. The app's registry tests (`apps/web/src/__tests__/config/settin
 
 ## Upgrade notes
 
-New in #1233.
+The wizard checks the version on its first step, and `softwareUpdateVersionError` refuses a suffix such as `-rc.1`, as the deploy does. An app that mounts `SoftwareUpdateWizard` itself passes `deployedVersion`, `lastCheck`, `checkVersion` and `errorCode` to get the check.
 
 ## Troubleshooting
 

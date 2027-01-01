@@ -114,6 +114,8 @@ export interface FieldWizardProps {
   subtitle?: string | undefined;
   fields: readonly FieldSpec[];
   onComplete: (answers: Map<string, string>) => void;
+  /** Shown under the first question: why it is asked again. */
+  initialError?: string | undefined;
 }
 
 /**
@@ -129,11 +131,12 @@ export function FieldWizard({
   subtitle,
   fields,
   onComplete,
+  initialError,
 }: FieldWizardProps): ReactNode {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<ReadonlyMap<string, string>>(new Map());
   const [value, setValue] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(initialError);
 
   const field = fields[index];
   if (field === undefined) {

@@ -39,6 +39,8 @@ export {
   SOFTWARE_UPDATE_LOG_LIMIT,
   SOFTWARE_UPDATE_MAX_BACKOFF_MS,
   SOFTWARE_UPDATE_POLL_INTERVAL_MS,
+  SOFTWARE_UPDATE_VERSION_CHECK_POLL_MS,
+  SOFTWARE_UPDATE_VERSION_CHECK_TIMEOUT_MS,
   useSoftwareUpdateActions,
   useSoftwareUpdateApi,
   useSoftwareUpdateCheck,
@@ -49,6 +51,7 @@ export {
 } from './hooks.js';
 export type {
   SoftwareUpdateActions,
+  SoftwareUpdateCheckInput,
   SoftwareUpdateCheckState,
   SoftwareUpdateFormState,
   SoftwareUpdateRunProgress,
